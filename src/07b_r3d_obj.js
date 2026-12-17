@@ -230,7 +230,22 @@ function terminalGeo(b, wb, L, F, top, sy) {
 }
 function chairGeo(L) {
   const T = L.T, b = new GB(), col = LCOL[L.type];
-  if (T.cabin) { b.box(0.12, 1.3, 0.12, 0, -1.3, 0, '#2b3036'); b.box(2.1, 2.3, 2.3, 0, -3.6, 0, col); b.box(2.16, 0.9, 2.36, 0, -2.6, 0, '#a9c7df'); b.box(2.0, 0.12, 2.2, 0, -1.4, 0, '#2b3036'); }
+  if (T.cabin) {
+    // eight-seat cabin: grip, swept hanger arm, rounded shell with a wraparound window band
+    const GL = '#9fc0da', DK = '#2b3036';
+    b.box(0.34, 0.32, 0.6, 0, -0.32, 0, DK); b.box(0.12, 0.12, 0.7, 0, -0.5, -0.1, DK);
+    b.put('cyl', 0.13, 1.05, 0.13, 0, -0.85, -0.42, DK, 0, -0.38);
+    b.box(0.13, 0.13, 0.46, 0, -1.3, -0.62, DK); b.box(1.5, 0.1, 0.1, 0, -1.34, -0.62, DK);
+    b.put('sph', 2.05, 0.7, 2.25, 0, -1.5, 0, col);
+    b.put('cyl', 2.12, 0.14, 2.32, 0, -1.56, 0, '#e8edf2');
+    b.put('cyl', 2.08, 1.0, 2.3, 0, -2.15, 0, GL);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(0.08, 1.0, 0.08, sx * 0.74, -2.65, sz * 0.8, DK, PI / 4);
+    b.box(0.03, 1.0, 1.1, 1.05, -2.65, 0, DK);
+    b.put('cyl', 2.16, 1.05, 2.36, 0, -3.12, 0, col);
+    b.put('cyl', 2.2, 0.16, 2.4, 0, -2.75, 0, '#f4f6f8');
+    b.put('sph', 2.1, 0.55, 2.3, 0, -3.6, 0, col);
+    b.box(0.5, 0.3, 0.02, 0, -3.0, 1.19, '#f4f6f8');
+  }
   else if (T.surface) { b.box(0.06, 1, 0.06, 0, -1, 0, '#4a525a'); b.box(1.25, 0.02, 0.08, 0, -1, 0, '#4a525a'); }
   else {
     const w = T.seats * 0.55 + 0.4;
@@ -346,7 +361,13 @@ function animLift(e, rdt) {
       const cz = visZ(L, sd), x = p.x + (ret ? L.px * 1.6 : 0), y = p.y + (ret ? L.py * 1.6 : 0);
       const len = Math.max(0.5, cz - (ret ? hAt(x, y) + 2.2 : p.z + 0.5));
       _m.compose(W3(x, y, cz, _v2), _q.setFromAxisAngle(_v3.set(0, 1, 0), ry), _s.set(1, len, 1));
-    } else _m.compose(W3(p.x, p.y, p.z, _v2), _q.setFromAxisAngle(_v3.set(0, 1, 0), ret ? ry + PI : ry), _s.set(1, 1, 1));
+    } else {
+      // chairs swing on their hangers: sideways in the wind, a nod as they leave the station
+      const ex = clamp(Math.min(sd, L.clen - sd) / 40, 0, 1), wnd = (WX.cur.wind || 0) * liftExposure(L);
+      const roll = ex * (wnd * 0.009 * (0.55 + 0.45 * Math.sin(frameT * 0.8 + k * 1.37 + L.id)) + Math.sin(frameT * 1.3 + k * 2.1) * 0.012) * (T.cabin ? 0.6 : 1) * (ret ? -1 : 1);
+      const pitch = L.windHold ? Math.sin(frameT * 1.6 + k) * 0.05 * ex : (1 - ex) * 0.06 * Math.sin(frameT * 2 + k);
+      _m.compose(W3(p.x, p.y, p.z, _v2), _q.setFromEuler(_e.set(pitch, ret ? ry + PI : ry, roll, 'YXZ')), _s.set(1, 1, 1));
+    }
     e.chairs.setMatrixAt(k2++, _m);
   }
   e.chairs.count = k2; e.chairs.instanceMatrix.needsUpdate = true;
@@ -744,7 +765,7 @@ function updateLabels() {
   }
   if (show || UI.tool === 'lift') for (const L of G.lifts) {
     const p = toScreen((L.x0 + L.x1) / 2, (L.y0 + L.y1) / 2, (L.z0 + L.z1) / 2 + L.T.towerH + 8); if (!p) continue;
-    put(p[0], p[1], L.name.length * 7 + 22, 22, esc(L.name), 'lbl lift' + (L.open ? '' : ' off'), L.id);
+    put(p[0], p[1], L.name.length * 7 + (L.windHold ? 70 : 22), 22, esc(L.name) + (L.windHold ? ' <span class="wh">Wind hold</span>' : ''), 'lbl lift' + (L.open && !L.windHold ? '' : ' off'), L.id);
   }
   if (show) for (const t of G.trails) {
     for (const fr of [0.3, 0.55, 0.15, 0.75]) {

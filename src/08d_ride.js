@@ -169,10 +169,9 @@ function rideSpeedProfile(r, L) {
   // detachables crawl through the terminals; fixed grips run at line speed the whole way
   const T = L.T, line = T.speed;
   if (T.surface) return line;
+  if (L.windHold) return 0; // stopped on a wind hold
   if (!T.express) return Math.min(line, 0.6 + r.t * 1.2);
-  const fromStart = r.d, toEnd = L.clen - r.d, slow = 1.4;
-  const ramp = s => clamp((s - 5) / 20, 0, 1);
-  return lerp(slow, line, Math.min(ramp(fromStart), ramp(toEnd + 4)));
+  return line; // the station crawl is in the cable mapping (detS), shared with every chair
 }
 function ridePose(rdt) {
   const r = UI.ride, L = r && r.o;
@@ -182,6 +181,8 @@ function ridePose(rdt) {
   // keyboard look
   const kx = (keys.has('arrowleft') || keys.has('a') ? 1 : 0) - (keys.has('arrowright') || keys.has('d') ? 1 : 0), ky = (keys.has('arrowup') || keys.has('w') ? 1 : 0) - (keys.has('arrowdown') || keys.has('s') ? 1 : 0);
   if (kx || ky) rideLook(-kx * rdt * 330, ky * rdt * 330);
+  if (L.windHold && !r.heldMsg) { r.heldMsg = 1; rideMsg('<b>Wind hold.</b> The lift has stopped and the chair rocks in the gusts. It restarts when the wind eases.', 6); sfx('bar'); }
+  else if (!L.windHold) r.heldMsg = 0;
   // travel
   const fast = keys.has('f') || keys.has('shift');
   const rate = fast ? 8 : RIDE_RATES[r.rate] || 1;
@@ -190,7 +191,7 @@ function ridePose(rdt) {
   const acc = (r.v - v0) / Math.max(1e-3, rdt);
   r.d = Math.min(L.clen, r.d + r.v * rdt * rate);
   // towers: the chair rolls over the sheave train
-  while (r.twi < r.tw.length && r.d >= r.tw[r.twi] - 1.2) {
+  while (r.twi < r.tw.length && (T.express ? detS(L, r.d) : r.d) >= r.tw[r.twi] - 1.2) {
     r.twi++; r.vb += 0.16 + r.v * 0.02; r.vbob -= 0.55; r.va += (r.rng() - 0.5) * 0.08;
     if (rate < 4) sfx('sheave');
   }
@@ -247,7 +248,7 @@ function ridePose(rdt) {
   UI.cam.x = p.x; UI.cam.y = p.y; UI.cam.dist = 40;
   // HUD
   const left = Math.max(0, (L.clen - r.d) / Math.max(0.5, T.speed * rate));
-  const sub = $('#rideSub'); if (sub) sub.textContent = ` ${Math.round(L.clen - r.d)} m · ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} to the top`;
+  const sub = $('#rideSub'); if (sub) sub.textContent = L.windHold ? ` ${Math.round(L.clen - r.d)} m · stopped: wind hold` : ` ${Math.round(L.clen - r.d)} m · ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')} to the top`;
   const pr = $('#rideProg i'); if (pr) pr.style.width = (r.d / L.clen * 100).toFixed(1) + '%';
   return true;
 }

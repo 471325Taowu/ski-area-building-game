@@ -67,6 +67,7 @@ function liftScore(s, L) {
   let sc = best * Math.exp(-w / 700) + 0.02;
   if (L.T.warm && G.wx.hi < -8) sc *= 1.4;
   if (L.T.express) sc *= 1.15;
+  if (L.windHold) sc *= 0.15;
   if (L.type === 'carpet') sc *= s.skill === 0 ? 1.6 : 0.05;
   return sc;
 }
@@ -338,8 +339,29 @@ function takeJunction(s, j) {
 function patrolNear(x, y) { for (const b of G.blds) if (b.type === 'patrol' && hyp(b.x - x, b.y - y) < BLD_TYPES.patrol.radius) return true; return false; }
 
 // ---------- lifts running ----------
+// ---------- wind holds ----------
+const WIND_TOL = { carpet: 99, tbar: 24, double: 17, quad: 16, six: 17.5, gondola: 14 }; // m/s at the top station
+// how exposed the line is: high, open top stations catch the full wind
+function liftExposure(L) { const top = Math.max(L.z0, L.z1); return 0.5 + 0.8 * smoothstep(H0 + (H1 - H0) * 0.3, H1, top) - (L.T.surface ? 0.15 : 0); }
+function liftWind(L) {
+  const t = G.simT || 0, gust = 1 + 0.2 * Math.sin(t * 0.011 + L.id * 1.7) + 0.12 * Math.sin(t * 0.037 + L.id * 0.6);
+  return (typeof WX !== 'undefined' ? WX.cur.wind : 3) * gust * liftExposure(L);
+}
+const kmh = ms => Math.round(ms * 3.6);
+function updWindHold(L) {
+  const w = liftWind(L), tol = WIND_TOL[L.type] || 99;
+  if (!L.windHold && w > tol) {
+    L.windHold = true; L.windHoldW = w;
+    if (L.built && !UI.preview) { toast(`Wind hold on <b>${esc(L.name)}</b>: gusts of ${kmh(w)} km/h at the top. Chairs stop until it eases.`, 'bad', 5000); sfx('error'); }
+  } else if (L.windHold && w < tol - 2.5) {
+    L.windHold = false;
+    if (L.built && !UI.preview) toast(`<b>${esc(L.name)}</b> is turning again: the wind has eased.`, 'good', 3500);
+  }
+}
 function updLift(L, dt) {
   const T = L.T;
+  updWindHold(L);
+  if (L.windHold) return; // stopped on the line: chairs, riders and the queue all wait
   if (!L.trips.length && (!G.liftsRunning || !L.open)) return;
   L.phase += T.speed * dt;
   // move trips

@@ -118,8 +118,18 @@ function computeLift(L) {
   L.exitX = L.x1 + L.ux * 10; L.exitY = L.y1 + L.uy * 10;
   if (!L.trips) { L.trips = []; L.queue = []; L.phase = 0; L.ridesToday = 0; L.ridesSeason = 0; L.waitAvg = 0; }
 }
+// detachable lifts: the carrier crawls through the station, then accelerates out onto the line.
+// u is the even running distance (what the simulation counts); the result is where along the cable it is.
+function detS(L, u) {
+  const len = L.clen, cab = L.T.cabin, a = cab ? 26 : 18, b = a + (cab ? 36 : 30), r = 0.28;
+  if (len < (a + b) * 2.5) return u;
+  const m = (len - r * (a + b)) / (len - a - b);
+  const g = v => v < a ? r * v : v < b ? r * a + (v - a) * r + (m - r) * (v - a) * (v - a) / (2 * (b - a)) : r * a + (b - a) * (r + m) / 2 + (v - b) * m;
+  return u <= len / 2 ? g(u) : len - g(len - u);
+}
 function cableAt(L, s, ret = false) { // s distance along cable, returns {x,y,z}
   const c = L.cp, cum = L.cum; s = clamp(s, 0, L.clen);
+  if (L.T.express && L.cum) s = detS(L, s);
   let lo = 0, hi = cum.length - 1;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= s) lo = m; else hi = m; }
   const a = c[lo], b = c[hi], u = (s - cum[lo]) / Math.max(1e-6, cum[hi] - cum[lo]);

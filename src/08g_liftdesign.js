@@ -41,14 +41,16 @@ function liftDesignStats(L) {
   const P = L._prof || (L._prof = liftProfile(L)), T = L.T;
   const fmtT = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
   const sel = UI.towerSel >= 0 ? L.man[UI.towerSel] : null;
+  const ex = T.belt ? 0.4 : liftExposure(L), exL = ex < 0.8 ? 'Sheltered' : ex < 1.05 ? 'Moderate' : 'Exposed', holdAt = kmh((WIND_TOL[L.type] || 99) / (ex * 1.25));
   $('#lpStats').innerHTML = `<span>Length<b>${fmtDist(L.len)}</b></span><span>Vertical<b>${Math.round(L.vert)} m</b></span><span>Average grade<b>${Math.round(L.vert / L.len2d * 100)}%</b></span>
   <span>Ride<b>${fmtT(L.rideTime)}</b></span><span>Towers<b>${L.towers.length}</b></span><span>Longest span<b>${Math.round(P.maxSpan)} m</b></span>
   <span>Lowest chair<b class="${P.lowest < CLEAR_MIN ? 'bad' : P.lowest < 2 ? 'warn' : ''}">${P.lowest > 1e8 ? '-' : P.lowest.toFixed(1) + ' m'}</b></span><span>Capacity<b>${T.cap.toLocaleString('en-US')}/h</b></span>
-  ${sel ? `<span>Tower ${UI.towerSel + 1}<b>${Math.round(sel.h)} m tall</b></span>` : '<span>&nbsp;<b>&nbsp;</b></span>'}`;
+  ${sel ? `<span>Tower ${UI.towerSel + 1}<b>${Math.round(sel.h)} m tall</b></span>` : `<span>Wind exposure<b class="${ex > 1.05 ? 'warn' : ''}">${exL}</b></span>`}`;
   const low = (L.low || []).length;
   $('#lpMsg').innerHTML = low ? `<div class="warnbox">Chairs would drag through the snow in ${low} spot${low > 1 ? 's' : ''} (red). Raise a tower nearby, or add one.</div>`
     : P.maxSpan > 420 ? `<div class="warnbox">A ${Math.round(P.maxSpan)} m span is very long. It will work, but the cable swings in the wind.</div>`
     : `<div class="okbox">Chairs clear the ground everywhere.</div>`;
+  if (!T.belt) $('#lpMsg').innerHTML += `<div class="lpwind">${ex > 1.05 ? 'The top station sits high and open: expect wind holds' : ex < 0.8 ? 'Low and sheltered: it keeps running in most wind' : 'Partly exposed: it may stop'} when the wind blows over about ${holdAt} km/h.${T.cabin ? ' Gondola cabins catch the wind more than chairs.' : ''}</div>`;
 }
 function drawLiftProfile(L) {
   const cv2 = $('#lp'); if (!cv2) return;

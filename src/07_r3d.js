@@ -469,8 +469,18 @@ function buildTrees() {
   if (!R.treeHi) {
     R.treeHi = treeGeo(true); R.treeLo = treeGeo(false); R.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true }); R.treeMat.userData.shared = true;
     // instance colour carries (hue, brightness, snow load): each tree holds its own amount of snow
+    R.swayU = { value: new THREE.Vector3() };
     R.treeMat.onBeforeCompile = sh => {
-      sh.vertexShader = 'attribute float snw;\n' + sh.vertexShader.replace('#include <color_vertex>', `vColor = color.xyz;
+      sh.uniforms.uSway = R.swayU;
+      sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+        { // bend with the wind: the crown moves most, every tree a little out of step
+          mat3 im = mat3(instanceMatrix); vec3 W = vec3(uSway.x, 0.0, uSway.y);
+          vec3 lw = vec3(dot(im[0], W), dot(im[1], W), dot(im[2], W)) / max(1e-3, dot(im[0], im[0]));
+          float ph = instanceMatrix[3].x * 0.05 + instanceMatrix[3].z * 0.037, hh = max(0.0, position.y);
+          transformed.xz += lw.xz * hh * hh * 0.0055 * (0.75 + 0.25 * sin(uSway.z * 1.7 + ph) + 0.12 * sin(uSway.z * 4.3 + ph * 2.0)); }
+        #endif`);
+      sh.vertexShader = 'attribute float snw;\nuniform vec3 uSway;\n' + sh.vertexShader.replace('#include <color_vertex>', `vColor = color.xyz;
         #ifdef USE_INSTANCING_COLOR
         { vec3 tint = mix(vec3(0.84, 1.0, 1.0), vec3(1.1, 1.02, 0.78), instanceColor.r) * instanceColor.g;
           float sn = smoothstep(1.0 - instanceColor.b - 0.07, 1.0 - instanceColor.b + 0.07, snw);

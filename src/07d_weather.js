@@ -8,8 +8,10 @@ const WX_PRESETS = {
   showers: { cover: 0.6, snow: 0.75, fog: 0.1, wind: 7, cirrus: 0.15, label: 'Snow showers', sub: 'Squalls pass, sun between' },
   snowfall: { cover: 0.9, snow: 1, fog: 0.5, wind: 3.5, cirrus: 0, label: 'Steady snowfall', sub: 'Soft light, big flakes' },
   inversion: { cover: 0.04, snow: 0, fog: 0, sea: 1, wind: 1.5, cirrus: 0.25, label: 'Cloud sea', sub: 'Sun above a valley of cloud' },
+  wind: { cover: 0.2, snow: 0.1, fog: 0.05, wind: 15, cirrus: 0.7, label: 'High winds', sub: 'Snow plumes off the ridges; exposed lifts stop' },
+  blizzard: { cover: 1, snow: 1, fog: 0.85, wind: 13, cirrus: 0, label: 'Blizzard', sub: 'Driving snow, near whiteout, wind holds' },
 };
-const WX_CYCLE = ['bluebird', 'fair', 'showers', 'snowfall', 'showers', 'fair', 'bluebird', 'inversion', 'bluebird', 'fair'];
+const WX_CYCLE = ['bluebird', 'fair', 'showers', 'snowfall', 'blizzard', 'showers', 'wind', 'fair', 'bluebird', 'inversion', 'bluebird', 'fair'];
 const WX = { lock: 'auto', i: 0, t: 0, dur: 150, cur: { cover: 0.03, snow: 0, fog: 0, sea: 0, wind: 2.5, cirrus: 0.3 }, dir: 0.6, off: new THREE.Vector2(), snowHere: 0, label: 'Bluebird' };
 const SUN = new THREE.Vector3(-0.56, 0.5, 0.46).normalize(); // a low winter sun from the south-west, for long shadows
 
@@ -160,6 +162,19 @@ function initWeather() {
   cloudify(R.terrMat); if (R.treeMat) cloudify(R.treeMat, true); cloudify(R.matV);
 }
 
+// ---- wind: which way it blows, where it comes from ----
+// clouds, flakes and plumes all travel toward (cos dir, sin dir) in map/three.js x,z
+function windFrom() {
+  const toMap = Math.atan2(Math.cos(WX.dir), -Math.sin(WX.dir)) * DEG + (SITE ? SITE.bear : 0); // bearing it blows toward
+  const from = ((toMap + 180) % 360 + 360) % 360;
+  return ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(from / 45) % 8];
+}
+function wxForecast() {
+  if (WX.lock !== 'auto') return [];
+  const out = []; let t = Math.max(0, WX.dur - WX.t);
+  for (let k = 1; k <= 3; k++) { out.push({ k: WX_CYCLE[(WX.i + k) % WX_CYCLE.length], inS: t }); t += 165; }
+  return out;
+}
 // ---- the weather director ----
 function wxTarget() { return WX_PRESETS[WX.lock !== 'auto' ? WX.lock : WX_CYCLE[WX.i % WX_CYCLE.length]]; }
 function setWeather(k) { WX.lock = k; if (k === 'auto') { WX.t = 0; } try { localStorage.setItem('powderline-wx', k); } catch (e) { } updateTop(); }
@@ -227,14 +242,16 @@ function updateWeather(rdt) {
   const wx3 = UI.ski ? W3(UI.ski.x, UI.ski.y, 0, _v2) : cp;
   const local = cloudCovCPU(wx3.x, wx3.z, c.cover);
   WX.snowHere = c.snow * (c.cover > 0.8 ? 1 : smoothstep(0.25, 0.7, local));
+  const blow = smoothstep(8, 14, c.wind) * 0.45; // snow lifted off the ground by the wind
   // flakes
-  const n = Math.round(clamp(WX.snowHere, 0, 1) * 8500 + (c.snow > 0.02 ? 300 : 0));
+  const n = Math.round(clamp(Math.max(WX.snowHere, blow), 0, 1) * 8500 + (c.snow > 0.02 ? 300 : 0));
   R.wx.visible = n > 0;
   if (n > 0) {
     R.wx.geometry.setDrawRange(0, n);
     const box = clamp(UI.cam.dist * 0.18, 40, 160); R.wxU.box.value = box;
     const fall = 1.2 + c.snow * 0.5;
-    R.wxOff.y += -fall * dt; R.wxOff.x += -Math.cos(WX.dir) * c.wind * 0.35 * dt; R.wxOff.z += -Math.sin(WX.dir) * c.wind * 0.35 * dt;
+    const drive = c.wind * (0.35 + c.wind * 0.03);
+    R.wxOff.y += -fall * (1 - blow * 0.6) * dt; R.wxOff.x += -Math.cos(WX.dir) * drive * dt; R.wxOff.z += -Math.sin(WX.dir) * drive * dt;
     R.wxU.off.value.set(-R.wxOff.x, R.wxOff.y, -R.wxOff.z).multiplyScalar(-1);
     R.wxU.cam.value.copy(cp); R.wxU.t.value = frameT; R.wxU.wind.value.set(-Math.cos(WX.dir) * c.wind, -Math.sin(WX.dir) * c.wind);
     R.wxU.scale.value = VHp / (2 * Math.tan(R.cam.fov * PI / 360));
@@ -268,6 +285,80 @@ function updateWeather(rdt) {
   }
   P.needsUpdate = true; A.needsUpdate = true;
   R.curtains.visible = showerAmt > 0.05;
+  // trees bend with the wind; plumes stream off the ridges
+  if (R.swayU) R.swayU.value.set(Math.cos(WX.dir) * c.wind * 0.055, Math.sin(WX.dir) * c.wind * 0.055, frameT);
+  updatePlumes(dt, rdt);
+}
+
+// ---- spindrift: snow plumes torn off ridge crests and summits in high wind ----
+const PL_VS = `uniform float scale; attribute float sz; attribute float al; varying float vA; varying float vS;
+void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; vA = al; vS = sz; gl_PointSize = clamp(sz * scale / max(1.0, -mv.z), 1.0, 380.0); }`;
+const PL_FS = `uniform vec3 col; varying float vA; varying float vS;
+void main(){ vec2 p = gl_PointCoord - 0.5; float r = length(p); if (r > 0.5) discard;
+  vec2 q = p + vec2(sin(vS * 1.7), cos(vS * 2.3)) * 0.09; float n = sin(q.x * 5.0 + vS) * sin(q.y * 4.0 - vS * 0.7) * 0.05;
+  float a = exp(-dot(q, q) * 16.0) * smoothstep(0.5, 0.36, r) * (1.0 + n * 4.0);
+  gl_FragColor = vec4(col, vA * clamp(a, 0.0, 1.0)); }`;
+const PLN = 1400;
+function plumeSources() {
+  const src = [], st = 4, span = H1 - H0;
+  for (let j = st * 2; j < VH - st * 2; j += st) for (let i = st * 2; i < VW - st * 2; i += st) {
+    const k = j * VW + i, h = HT[k]; if (h < H0 + span * 0.55) continue;
+    const m = (HT[k - st * 2] + HT[k + st * 2] + HT[k - st * 2 * VW] + HT[k + st * 2 * VW]) / 4;
+    if (h - m > 5) src.push([i * HC, j * HC, h, (h - H0) / span]);
+  }
+  src.sort((a, b) => b[2] - a[2]);
+  const out = src.slice(0, 140);
+  // the bigger summits around the map too
+  for (let y = -5000; y <= HM + 5000; y += 400) for (let x = -5000; x <= WM + 5000; x += 400) {
+    if (x > -200 && x < WM + 200 && y > -200 && y < HM + 200) continue;
+    const h = outerH(x, y); if (h < H1 - 250) continue;
+    if (h >= outerH(x + 400, y) && h >= outerH(x - 400, y) && h >= outerH(x, y + 400) && h >= outerH(x, y - 400)) out.push([x, y, h, 1.2]);
+  }
+  return out;
+}
+function initPlumes() {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(PLN * 3), 3));
+  g.setAttribute('sz', new THREE.BufferAttribute(new Float32Array(PLN), 1));
+  g.setAttribute('al', new THREE.BufferAttribute(new Float32Array(PLN), 1));
+  R.plU = { scale: { value: 500 }, col: { value: new THREE.Color(0.95, 0.97, 1) } };
+  R.plumes = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: R.plU, vertexShader: PL_VS, fragmentShader: PL_FS, transparent: true, depthWrite: false }));
+  R.plumes.frustumCulled = false; R.plumes.renderOrder = 6; R.plumes.visible = false; R.scene.add(R.plumes);
+  R.pl = []; R.plSeed = null;
+}
+function updatePlumes(dt, rdt) {
+  if (!R.plumes) initPlumes();
+  if (R.plSeed !== worldSeed) { R.plSeed = worldSeed; R.plSrc = plumeSources(); R.pl.length = 0; }
+  const c = WX.cur, amt = smoothstep(7.5, 14, c.wind) * (1 - c.fog * 0.6), src = R.plSrc;
+  const wx = Math.cos(WX.dir), wz = Math.sin(WX.dir), sp = c.wind * 1.5;
+  const step = Math.min(dt, 0.25);
+  if (amt > 0.02 && src.length) {
+    let want = amt * 260 * step;
+    while (want > 0 && R.pl.length < PLN) {
+      if (want < 1 && Math.random() > want) break; want--;
+      const s = src[Math.floor(Math.random() * src.length)];
+      R.pl.push({ x: s[0] + (Math.random() - 0.5) * 40, y: s[1] + (Math.random() - 0.5) * 40, z: s[2] + 2 + Math.random() * 6, a: 0, life: 7 + Math.random() * 9, sz: 14 + Math.random() * 14, w: s[3], ph: Math.random() * 6 });
+    }
+  }
+  const P = R.plumes.geometry.attributes.position, S = R.plumes.geometry.attributes.sz, A = R.plumes.geometry.attributes.al;
+  let n = 0;
+  for (let i = R.pl.length - 1; i >= 0; i--) {
+    const p = R.pl[i]; p.a += step;
+    if (p.a > p.life) { R.pl[i] = R.pl[R.pl.length - 1]; R.pl.pop(); continue; }
+    const gust = 1 + 0.35 * Math.sin(frameT * 0.9 + p.ph);
+    p.x += (wx * sp * gust - wz * Math.sin(p.a * 0.8 + p.ph) * 2.5) * step; p.y += (wz * sp * gust + wx * Math.sin(p.a * 0.8 + p.ph) * 2.5) * step;
+    p.z += (1.6 - p.a * 0.12) * step;
+  }
+  for (const p of R.pl) {
+    const u = p.a / p.life;
+    W3(p.x, p.y, p.z, _v); P.setXYZ(n, _v.x, _v.y, _v.z);
+    S.setX(n, p.sz * (1 + u * 4.5)); A.setX(n, 0.22 * Math.min(1, amt * 1.4) * smoothstep(0, 0.12, u) * (1 - smoothstep(0.45, 1, u)) * (0.6 + p.w * 0.4)); n++;
+  }
+  R.plumes.geometry.setDrawRange(0, n);
+  P.needsUpdate = S.needsUpdate = A.needsUpdate = true;
+  R.plumes.visible = n > 0;
+  R.plU.scale.value = VHp / (2 * Math.tan(R.cam.fov * PI / 360));
+  R.plU.col.value.setRGB(0.95, 0.97, 1).multiplyScalar(1 - R.oc * 0.25);
 }
 
 // ---- top-bar weather picker ----
@@ -275,7 +366,8 @@ function showWeather() {
   const box = $('#wxPop');
   if (box.classList.contains('show')) { box.classList.remove('show'); return; }
   const cur = WX.lock;
-  box.innerHTML = `<div class="wxh"><b>Weather</b><small>Snow stays perfect whatever the sky does.</small></div>` +
+  const fc = wxForecast(), w = WX.cur.wind;
+  box.innerHTML = `<div class="wxh"><b>Weather</b><small>Wind ${windFrom()} ${kmh(w)} km/h${w > 10 ? ', gusting ' + kmh(w * 1.3) : ''}. Snow stays perfect whatever the sky does.</small>${fc.length ? `<div class="wxfc">${fc.map(f => `<span><b>${WX_PRESETS[f.k].label}</b><small>${f.inS < 45 ? 'soon' : 'in ~' + Math.max(1, Math.round(f.inS / 60)) + ' min'}</small></span>`).join('')}</div>` : ''}</div>` +
     [['auto', 'Let it change', 'Clouds, squalls and sun come and go'], ...Object.entries(WX_PRESETS).map(([k, p]) => [k, p.label, p.sub])]
       .map(([k, l, s]) => `<button data-wx="${k}" class="${cur === k ? 'on' : ''}"><b>${l}</b><small>${s}</small></button>`).join('');
   box.querySelectorAll('[data-wx]').forEach(b => b.onclick = () => { setWeather(b.dataset.wx); sfx('click'); box.classList.remove('show'); });
