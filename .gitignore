@@ -1,0 +1,10 @@
+# build output (run ./build.sh)
+index.html
+# terrain tool caches and previews
+tools/terrain/tiles/
+tools/terrain/baked_*.json
+tools/terrain/*.png
+__pycache__/
+node_modules/
+.env
+.env.*
