@@ -897,7 +897,7 @@ function render(rdt) {
   cullTrees();
   syncObjects();
   animObjects(rdt);
-  drawSkiers(); updateSeated();
+  drawSkiers(); gtrkDraw(rdt); updateSeated();
   drawMachines(rdt);
   syncHighlight();
   syncPreview(); syncSuggest();

@@ -199,7 +199,7 @@ function enterBld(s, b) {
 }
 function startTrail(s, t, d) {
   s.dc = 0;
-  s.st = ST.SKI; s.trail = t; s.d = d; s.v = Math.max(2, s.v * 0.5); s.lat = 0; t.count++; s.trailStart = d;
+  s.st = ST.SKI; s.gt = null; s.trail = t; s.d = d; s.v = Math.max(2, s.v * 0.5); s.lat = 0; t.count++; s.trailStart = d;
   s.ph = rnd() * 6;
 }
 function finishRun(s) {
@@ -264,12 +264,13 @@ function updSkier(s, dt) {
       const pd = s.d; s.d += s.v * dt;
       const turn = [9, 14, 20, 26][s.skill];
       s.ph += s.v * dt / turn * PI;
-      const amp = Math.min(t.w * 0.36, [6, 8, 9, 7][s.skill] * (s.board ? 1.2 : 1));
+      const amp = s.amp = Math.min(t.w * 0.36, [6, 8, 9, 7][s.skill] * (s.board ? 1.2 : 1));
       s.lat = Math.sin(s.ph) * amp + (s.lane || 0);
       const [x, y, ii] = trailPoint(t, s.d);
       const nx = s.lat * t.nx[ii], ny = s.lat * t.ny[ii];
       const ox = s.x, oy = s.y;
       s.x = x + nx; s.y = y + ny; s.dirx = s.x - ox; s.diry = s.y - oy;
+      gtrkStep(s, t);
       // falls
       const over = t.diff - s.skill;
       let fr = over >= 1 ? 0.004 * over : 0.0004;

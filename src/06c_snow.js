@@ -3,7 +3,7 @@
 // open avalanche terrain close; once it eases, ski patrol works through them with explosives, sets off small slides
 // and opens each one to untracked snow. A Ski Patrol HQ makes the work go faster.
 const SNOW = { fresh: 0, since: 0, work: null, slides: [], warned: -1e9, storm: false };
-function snowReset() { SNOW.fresh = 0; SNOW.since = 0; SNOW.work = null; SNOW.slides.length = 0; SNOW.storm = false; SNOW.groomedAt = 0; }
+function snowReset() { SNOW.fresh = 0; SNOW.since = 0; SNOW.work = null; SNOW.slides.length = 0; SNOW.storm = false; SNOW.groomedAt = 0; gtrkReset(); }
 // avalanche terrain: black runs and steeper whose steep pitch lies in the open, above the trees or in a big clearing
 function trailAvy(t) {
   if (t._avyK === t.len) return t._avy;
@@ -25,7 +25,7 @@ function snowUpdate(dt) {
   // every 8 cm of new snow buries every run: untracked powder until it is skied out or groomed
   if (SNOW.fresh - SNOW.since >= 8) {
     SNOW.since = SNOW.fresh;
-    for (const t of G.trails) if (!t.avyClosed) { t.state = 'powder'; t.runsToday = 0; t._gsec = []; refreshQ.add(t); }
+    for (const t of G.trails) if (!t.avyClosed) { t.state = 'powder'; t.runsToday = 0; t._gsec = []; gtrkClear(t); refreshQ.add(t); }
   }
   // storm: heavy snow piling up, or wind loading new snow onto the lee slopes
   const storm = (c.snow > 0.55 && SNOW.fresh > 12) || (c.wind > 11 && SNOW.fresh > 8);
@@ -50,7 +50,7 @@ function snowUpdate(dt) {
         w.left -= dt;
         if (w.left <= 4 && !w.shot) { w.shot = true; avyBlast(w.t); }
         if (w.left <= 0) {
-          const t = w.t; t.avyClosed = false; t.closedSnow = false; t.state = 'powder'; t.runsToday = 0; t._gsec = []; refreshQ.add(t); SNOW.work = null;
+          const t = w.t; t.avyClosed = false; t.closedSnow = false; t.state = 'powder'; t.runsToday = 0; t._gsec = []; gtrkClear(t); refreshQ.add(t); SNOW.work = null;
           if (!UI.preview) toast(`Ski patrol has opened <b>${esc(t.name)}</b>: ${freshCm()} cm of untracked powder.`, 'good', 4500);
         }
       }
@@ -93,6 +93,7 @@ function updCats(dt) {
       if (sc) sc.g = cp.d - sc.a;
       c.pt = (c.pt || 0) + dt;
       if (c.pt > 2) { c.pt = 0; const [x0, y0] = trailPoint(cp.t, Math.max(0, cp.d - 40)), [x1, y1] = trailPoint(cp.t, cp.d), r = cp.t.w / 2 + 12;
+        gtrkClear(cp.t, Math.max(sc ? sc.a : 0, cp.d - 44), cp.d);
         refreshTerrain(Math.min(x0, x1) - r, Math.max(x0, x1) + r, Math.min(y0, y1) - r, Math.max(y0, y1) + r); }
     }
     // a run gets its corduroy back once every section of it is done
