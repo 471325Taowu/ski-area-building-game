@@ -40,6 +40,8 @@ function sfx(n) {
     else if (n === 'demolish') { tone(90, 0.4, 'sawtooth', 0.15, 0, 40); }
     else if (n === 'sheave') { for (let i = 0; i < 6; i++) tone(150 + (i % 2) * 40, 0.035, 'square', 0.035, i * 0.075, 120); }
     else if (n === 'bar') { tone(240, 0.5, 'triangle', 0.04, 0, 150); tone(520, 0.08, 'square', 0.03, 0.45); }
+    else if (n === 'boom') { tone(70, 1.4, 'sine', 0.45, 0, 28); tone(160, 0.5, 'sawtooth', 0.12, 0, 40); tone(48, 2.2, 'triangle', 0.2, 0.05, 30); }
+    else if (n === 'rumble') { for (let i = 0; i < 5; i++) tone(42 + i * 7, 2.6, 'sawtooth', 0.035, i * 0.35, 30); }
     else if (n === 'bell') { tone(784, 1.2, 'sine', 0.15); tone(1176, 1.0, 'sine', 0.07, 0.01); }
   } catch (e) { }
 }

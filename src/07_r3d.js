@@ -2,7 +2,7 @@
 const cv = $('#view');
 let VWp = 0, VHp = 0, dpr = 1, frameT = 0;
 let parts = [];
-const R = { objs: new Map(), pools: {}, simT: 0 };
+const R = { objs: new Map(), pools: {}, simT: 0, freshU: { value: 0 } };
 const OX = WM / 2, OZ = HM / 2;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _s = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m = new THREE.Matrix4(), _c = new THREE.Color(), _o = new THREE.Object3D();
 const LC = hex => new THREE.Color(hex).convertSRGBToLinear();
@@ -32,6 +32,7 @@ const ROCK_GLSL = (bias, ribExpr) => `
       vec3 rock = mix(vec3(0.06, 0.058, 0.058), vec3(0.17, 0.162, 0.155), smoothstep(0.15, 0.95, strata)) * (0.72 + rn * 0.5);
       rock *= 0.72 + smoothstep(0.3, 0.75, rib) * 0.4;
       rock = mix(rock, vec3(0.13, 0.115, 0.095), smoothstep(0.62, 0.8, rn) * 0.25);
+      rk *= 1.0 - uFresh * smoothstep(58.0, 38.0, vSlp) * (0.55 + 0.35 * smoothstep(0.35, 0.7, rib));  // new snow plasters all but the steepest faces
       diffuseColor.rgb = mix(diffuseColor.rgb, rock, rk * 0.96);`;
 // smooth (B-spline) sampling from four bilinear taps, so the coarse rib texture has no texel edges
 const BICUBIC_GLSL = `vec4 cubicW(float v){ vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v; vec4 s = n * n * n; float x = s.x, y = s.y - 4.0 * s.x, z = s.z - 4.0 * s.y + 6.0 * s.x; return vec4(x, y, z, 6.0 - x - y - z) / 6.0; }
@@ -188,7 +189,7 @@ function initRenderer() {
   R.terrU = { uSlope: { value: 0 }, uBrush: { value: new THREE.Vector4(0, 0, 0, 0) }, uBrushCol: { value: new THREE.Color(1, 0.72, 0.15) } };
   R.terrMat.onBeforeCompile = sh => {
     sh.uniforms.detail = { value: R.detailTex }; sh.uniforms.forestTex = { value: R.forestTex }; sh.uniforms.ribTex = { value: R.ribTex };
-    Object.assign(sh.uniforms, R.terrU);
+    Object.assign(sh.uniforms, R.terrU); sh.uniforms.uFresh = R.freshU;
     sh.vertexShader = 'attribute float slp;\nvarying float vSlp;\nvarying vec3 vWP;\nvarying vec3 vNw;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       vSlp = slp; vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vNw = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', `{ float dd = distance(cameraPosition, vWP);
@@ -203,7 +204,7 @@ function initRenderer() {
         } }
       #include <aomap_fragment>`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + SNOW_BUMP + ROCK_BUMP);
-    sh.fragmentShader = BICUBIC_GLSL + 'float sparkleRk = 0.0;\nuniform sampler2D detail;\nuniform sampler2D forestTex;\nuniform sampler2D ribTex;\nuniform float uSlope;\nuniform vec4 uBrush;\nuniform vec3 uBrushCol;\nvarying float vSlp;\nvarying vec3 vWP;\nvarying vec3 vNw;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    sh.fragmentShader = BICUBIC_GLSL + 'float sparkleRk = 0.0;\nuniform float uFresh;\nuniform sampler2D detail;\nuniform sampler2D forestTex;\nuniform sampler2D ribTex;\nuniform float uSlope;\nuniform vec4 uBrush;\nuniform vec3 uBrushCol;\nvarying float vSlp;\nvarying vec3 vWP;\nvarying vec3 vNw;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       float dn = texture2D(detail, vWP.xz * 0.0045).r * 0.5 + texture2D(detail, vWP.xz * 0.031).r * 0.5;
       diffuseColor.rgb *= 0.9 + dn * 0.18;
       ${ROCK_GLSL('40.0', 'texBicubic(ribTex, vUv, vec2(' + RIBW + '.0, ' + RIBH + '.0))')}
@@ -341,9 +342,9 @@ function outerMaterial() {
   if (R.outerMat) return R.outerMat;
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 });
   m.onBeforeCompile = sh => {
-    sh.uniforms.detail = { value: R.detailTex };
+    sh.uniforms.detail = { value: R.detailTex }; sh.uniforms.uFresh = R.freshU;
     sh.vertexShader = 'attribute float slp;\nattribute float fo;\nvarying float vSlp;\nvarying float vFo;\nvarying vec3 vWP;\nvarying vec3 vNw;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vSlp = slp; vFo = fo; vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vNw = normalize(mat3(modelMatrix) * objectNormal);');
-    sh.fragmentShader = 'uniform sampler2D detail;\nvarying float vSlp;\nvarying float vFo;\nvarying vec3 vWP;\nvarying vec3 vNw;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    sh.fragmentShader = 'uniform float uFresh;\nuniform sampler2D detail;\nvarying float vSlp;\nvarying float vFo;\nvarying vec3 vWP;\nvarying vec3 vNw;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       float dn = texture2D(detail, vWP.xz * 0.0045).r * 0.5 + texture2D(detail, vWP.xz * 0.031).r * 0.5;
       { // the same forest shading the map's own ground gets: shaded snow under the trees, canopy from afar
         float dc = distance(cameraPosition, vWP), fd = min(1.0, vFo * 1.77);
@@ -471,7 +472,7 @@ function buildTrees() {
     // instance colour carries (hue, brightness, snow load): each tree holds its own amount of snow
     R.swayU = { value: new THREE.Vector3() };
     R.treeMat.onBeforeCompile = sh => {
-      sh.uniforms.uSway = R.swayU;
+      sh.uniforms.uSway = R.swayU; sh.uniforms.uFresh = R.freshU;
       sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
         { // bend with the wind: the crown moves most, every tree a little out of step
@@ -480,10 +481,11 @@ function buildTrees() {
           float ph = instanceMatrix[3].x * 0.05 + instanceMatrix[3].z * 0.037, hh = max(0.0, position.y);
           transformed.xz += lw.xz * hh * hh * 0.0055 * (0.75 + 0.25 * sin(uSway.z * 1.7 + ph) + 0.12 * sin(uSway.z * 4.3 + ph * 2.0)); }
         #endif`);
-      sh.vertexShader = 'attribute float snw;\nuniform vec3 uSway;\n' + sh.vertexShader.replace('#include <color_vertex>', `vColor = color.xyz;
+      sh.vertexShader = 'attribute float snw;\nuniform vec3 uSway;\nuniform float uFresh;\n' + sh.vertexShader.replace('#include <color_vertex>', `vColor = color.xyz;
         #ifdef USE_INSTANCING_COLOR
         { vec3 tint = mix(vec3(0.84, 1.0, 1.0), vec3(1.1, 1.02, 0.78), instanceColor.r) * instanceColor.g;
-          float sn = smoothstep(1.0 - instanceColor.b - 0.07, 1.0 - instanceColor.b + 0.07, snw);
+          float ld = min(0.92, instanceColor.b + uFresh * 0.32);
+          float sn = smoothstep(1.0 - ld - 0.07, 1.0 - ld + 0.07, snw);
           vec3 g = color.xyz * tint; g = mix(g, vec3(dot(g, vec3(0.3, 0.55, 0.15))), 0.18);
           vColor = mix(g, vec3(0.86, 0.9, 0.95), sn); }
         #endif`);
@@ -610,6 +612,7 @@ function updParticles(dt) {
     if (p.k === 0 || p.k === 4) p.vz -= 2 * dt;
     else if (p.k === 2) { p.vz -= 1.2 * dt; p.vx *= 0.995; }
     else if (p.k === 3) { p.vz = Math.max(-2.2, p.vz - 9 * dt); p.vx *= 0.97; p.vy *= 0.97; p.ph += dt * 8; }
+    else if (p.k === 5) { const f = Math.exp(-dt * 1.1); p.vx *= f; p.vy *= f; p.vz = p.vz * f + 0.4 * dt; }
   }
   if (parts.length > PMAX) parts.splice(0, parts.length - PMAX);
   parts = parts.filter(p => p.life < p.max);
@@ -626,6 +629,7 @@ function drawParticles() {
     else if (p.k === 2) { al = a * 0.75; sz = 1.6 + p.life * 1.6; }
     else if (p.k === 3) { r = p.c.r; gg = p.c.g; b = p.c.b; al = Math.min(1, a * 3); sz = 0.6 + Math.abs(Math.sin(p.ph)) * 0.5; }
     else if (p.k === 4) { r = 0.62; gg = 0.55; b = 0.46; al = a * 0.5; sz = 2 + p.life * 2.5; }
+    else if (p.k === 5) { r = 0.8; gg = 0.84; b = 0.9; al = Math.min(1, a * 1.6) * 0.75; sz = 8 + p.life * 8; }
     C[n * 4] = r; C[n * 4 + 1] = gg; C[n * 4 + 2] = b; C[n * 4 + 3] = al; S[n] = sz;
     n++;
   }

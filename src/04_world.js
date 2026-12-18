@@ -110,7 +110,7 @@ function computeLift(L) {
           }
         }
         if (wi < 0) break;
-        pts.splice(wi + 1, 0, at(wt));
+        pts.splice(wi + 1, 0, at(wt, T.tram ? clamp(Math.round(T.towerH + worst * 1.3), T.towerH, 70) : undefined)); // a tram gets one tall tower rather than several short ones
       }
     }
     cp = pts.map((p, i) => ({ x: p.x, y: p.y, z: zOf(p, i, pts), t: p.t }));

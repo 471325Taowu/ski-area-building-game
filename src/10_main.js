@@ -61,7 +61,7 @@ function newGame(opts) {
   UI.preview = false;
   placeStarter();
   refreshTerrain(); rebuildNetwork();
-  perfectWeather(); conditionsUpdate(); planDay();
+  perfectWeather(); snowReset(); conditionsUpdate(); planDay();
   cameraHome(); syncSpeed(); setTool('select'); updateTop();
   saveGame(true);
 }
@@ -90,7 +90,7 @@ function loadGame(d) {
   G.nid = Math.max(d.nid || 1, ...all.map(o => o.id + 1));
   allocCrews();
   refreshTerrain(); rebuildNetwork(); conditionsUpdate(); updateParkCounts();
-  perfectWeather(); G.clock = DAY_T; G.paused = false;
+  perfectWeather(); snowReset(); G.clock = DAY_T; G.paused = false;
   planDay();
   cameraHome(); syncSpeed(); setTool('select'); updateTop();
 }

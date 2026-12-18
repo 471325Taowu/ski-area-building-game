@@ -7,6 +7,7 @@ Pick one of ten real mountains: Crested Butte, Alta, Mammoth Mountain, the Hahne
 - string chairlifts, gondolas, aerial trams, T-bars and magic carpets, and shape each line on a side-elevation profile;
 - design runs with a route planner that holds a difficulty;
 - shape terrain and clear or plant forest;
+- watch storms bury the mountain, close steep runs for avalanche control and reset them to powder;
 - ride your lifts and ski what you built.
 
 ## Play it

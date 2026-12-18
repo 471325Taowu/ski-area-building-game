@@ -31,7 +31,7 @@ function mapFrame(W, H) {
 function renderMapImage(W, H) {
   const r = R.r, cam = mapFrame(W, H);
   // a clean, clear day for the picture
-  const save = { ...WX.cur }, vis = [R.clouds, R.sea, R.curtains, R.wx, R.parts, R.glow, R.selRing, R.hlRoot, R.prevRoot, R.sugRoot, R.towRoot].filter(Boolean).map(o => [o, o.visible]);
+  const save = { ...WX.cur }, vis = [R.clouds, R.sea, R.band, R.curtains, R.wx, R.parts, R.glow, R.selRing, R.hlRoot, R.prevRoot, R.sugRoot, R.towRoot].filter(Boolean).map(o => [o, o.visible]);
   Object.assign(WX.cur, { cover: 0.0, snow: 0, fog: 0, sea: 0, cirrus: 0.15 });
   const prevCam = R.cam; R.cam = cam;
   updateLighting();

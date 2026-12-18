@@ -4,15 +4,15 @@
 // and wind that bends the flakes.
 const WX_PRESETS = {
   bluebird: { cover: 0.03, snow: 0, fog: 0, wind: 2.5, cirrus: 0.3, label: 'Bluebird', sub: 'Clear sky, cold light' },
-  fair: { cover: 0.34, snow: 0.08, fog: 0, wind: 4.5, cirrus: 0.45, label: 'Fair-weather clouds', sub: 'Cloud shadows drift across' },
-  showers: { cover: 0.6, snow: 0.75, fog: 0.1, wind: 7, cirrus: 0.15, label: 'Snow showers', sub: 'Squalls pass, sun between' },
-  snowfall: { cover: 0.9, snow: 1, fog: 0.5, wind: 3.5, cirrus: 0, label: 'Steady snowfall', sub: 'Soft light, big flakes' },
+  fair: { cover: 0.34, snow: 0.08, fog: 0, wind: 4.5, band: 0.14, bandH: 0.88, cirrus: 0.45, label: 'Fair-weather clouds', sub: 'Cloud shadows drift across' },
+  showers: { cover: 0.6, snow: 0.75, fog: 0.1, wind: 7, band: 0.35, bandH: 0.72, cirrus: 0.15, label: 'Snow showers', sub: 'Squalls pass, sun between' },
+  snowfall: { cover: 0.9, snow: 1, fog: 0.5, wind: 3.5, band: 0.7, bandH: 0.55, cirrus: 0, label: 'Steady snowfall', sub: 'Soft light, big flakes' },
   inversion: { cover: 0.04, snow: 0, fog: 0, sea: 1, wind: 1.5, cirrus: 0.25, label: 'Cloud sea', sub: 'Sun above a valley of cloud' },
   wind: { cover: 0.2, snow: 0.1, fog: 0.05, wind: 15, cirrus: 0.7, label: 'High winds', sub: 'Snow plumes off the ridges; exposed lifts stop' },
-  blizzard: { cover: 1, snow: 1, fog: 0.85, wind: 13, cirrus: 0, label: 'Blizzard', sub: 'Driving snow, near whiteout, wind holds' },
+  blizzard: { cover: 1, snow: 1, fog: 0.85, wind: 13, band: 0.85, bandH: 0.42, cirrus: 0, label: 'Blizzard', sub: 'Driving snow, near whiteout, wind holds' },
 };
 const WX_CYCLE = ['bluebird', 'fair', 'showers', 'snowfall', 'blizzard', 'showers', 'wind', 'fair', 'bluebird', 'inversion', 'bluebird', 'fair'];
-const WX = { lock: 'auto', i: 0, t: 0, dur: 150, cur: { cover: 0.03, snow: 0, fog: 0, sea: 0, wind: 2.5, cirrus: 0.3 }, dir: 0.6, off: new THREE.Vector2(), snowHere: 0, label: 'Bluebird' };
+const WX = { lock: 'auto', i: 0, t: 0, dur: 150, cur: { cover: 0.03, snow: 0, fog: 0, sea: 0, wind: 2.5, cirrus: 0.3, band: 0, bandH: 0.6 }, dir: 0.6, off: new THREE.Vector2(), snowHere: 0, label: 'Bluebird' };
 const SUN = new THREE.Vector3(-0.56, 0.5, 0.46).normalize(); // a low winter sun from the south-west, for long shadows
 
 // ---- shared cloud noise: one tileable texture sampled by the sky, the cloud layer, the ground shadows and the CPU ----
@@ -110,9 +110,10 @@ void main(){
 // ---- the cloud sea: soft layered sheets filling the valley ----
 const SEA_FS = `uniform sampler2D uCloudTex; uniform vec2 uCloudOff; uniform float amt; uniform vec3 camP; uniform float far; uniform vec3 litC; varying vec3 vWP;
 void main(){
-  float n = texture2D(uCloudTex, (vWP.xz + uCloudOff * 0.3) * 0.0011).r * 0.65 + texture2D(uCloudTex, (vWP.xz - uCloudOff * 0.2) * 0.004 + 0.3).r * 0.35;
+  vec2 sh = vec2(vWP.y * 0.0021, vWP.y * 0.0013);
+  float n = texture2D(uCloudTex, (vWP.xz + uCloudOff * 0.3) * 0.0011 + sh).r * 0.65 + texture2D(uCloudTex, (vWP.xz - uCloudOff * 0.2) * 0.004 + 0.3 - sh * 2.0).r * 0.35;
   float a = amt * smoothstep(0.25, 0.6, n);
-  float d = distance(camP, vWP); a *= 1.0 - smoothstep(far * 0.5, far, d);
+  float d = distance(camP, vWP); a *= (1.0 - smoothstep(far * 0.5, far, d)) * smoothstep(40.0, 260.0, d);
   if (a < 0.01) discard;
   gl_FragColor = vec4(mix(vec3(0.86, 0.89, 0.93), litC, n), a);
 }`;
@@ -147,6 +148,11 @@ function initWeather() {
   R.sea = new THREE.Group();
   for (let k = 0; k < 4; k++) { const m = new THREE.Mesh(plane, new THREE.ShaderMaterial({ uniforms: R.seaU, vertexShader: CL_VS, fragmentShader: SEA_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false })); m.scale.set(30000, 1, 30000); m.position.y = k * 9; m.renderOrder = 7; m.frustumCulled = false; R.sea.add(m); }
   R.sea.visible = false; R.scene.add(R.sea);
+  // storm cloud bands: stacked sheets at mid-mountain, so the slopes run up into the cloud and the peaks poke out
+  R.bandU = { uCloudTex: R.cloudU.uCloudTex, uCloudOff: R.cloudU.uCloudOff, amt: { value: 0 }, camP: R.clU.camP, far: R.clU.far, litC: { value: new THREE.Color(0.93, 0.94, 0.96) } };
+  R.band = new THREE.Group();
+  for (let k = 0; k < 12; k++) { const m = new THREE.Mesh(plane, new THREE.ShaderMaterial({ uniforms: R.bandU, vertexShader: CL_VS, fragmentShader: SEA_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false })); m.scale.set(26000, 1, 26000); m.position.y = k * 6.5 - 36; m.renderOrder = 7; m.frustumCulled = false; R.band.add(m); }
+  R.band.visible = false; R.scene.add(R.band);
   // shower curtains
   const sc = document.createElement('canvas'); sc.width = 64; sc.height = 256; const sg = sc.getContext('2d');
   sg.fillStyle = '#000'; sg.fillRect(0, 0, 64, 256);
@@ -181,7 +187,8 @@ function setWeather(k) { WX.lock = k; if (k === 'auto') { WX.t = 0; } try { loca
 function wxStep(dt) {
   if (WX.lock === 'auto') { WX.t += dt; if (WX.t > WX.dur) { WX.t = 0; WX.i++; WX.dur = 110 + Math.random() * 120; } }
   const T = wxTarget(), c = WX.cur, k = Math.min(1, dt / 28);
-  for (const key of ['cover', 'snow', 'fog', 'wind', 'cirrus']) c[key] += ((T[key] || 0) - c[key]) * k;
+  for (const key of ['cover', 'snow', 'fog', 'wind', 'cirrus', 'band']) c[key] += ((T[key] || 0) - c[key]) * k;
+  if (T.band) c.bandH += (T.bandH - c.bandH) * k;
   c.sea += ((T.sea || 0) - c.sea) * Math.min(1, dt / 40);
   WX.dir += (Math.sin(frameT * 0.01) * 0.002) * dt;
   // clouds drift with the wind (in metres; scaled up so you can see them move)
@@ -206,6 +213,8 @@ function updateLighting() {
   // under the cloud sea it is grey and close
   const seaY = R.sea.position.y, under = c.sea > 0.05 && camY < seaY + 20 ? smoothstep(seaY + 20, seaY - 30, camY) * c.sea : 0;
   if (under) { fn = lerp(fn, 15, under); ff = lerp(ff, 520, under); R.fog.color.lerp(_c.setRGB(0.72, 0.75, 0.79), under); }
+  const inBand = R.band ? c.band * (1 - smoothstep(20, 90, Math.abs(camY - R.band.position.y - 40))) : 0; // flying through the storm band
+  if (inBand > 0.01) { fn = lerp(fn, 20, inBand * 0.9); ff = lerp(ff, 700, inBand * 0.85); R.fog.color.lerp(_c.setRGB(0.8, 0.82, 0.86), inBand * 0.8); }
   R.fog.near = fn; R.fog.far = ff;
   // sun light follows the camera for crisp shadows
   const cam = UI.cam, S = clamp(cam.dist * 0.8, 160, 2400);
@@ -238,6 +247,10 @@ function updateWeather(rdt) {
   // cloud sea
   const seaY = (H0 + (H1 - H0) * 0.3) - H0;
   R.sea.visible = c.sea > 0.02; R.sea.position.set(Math.round(cp.x / 500) * 500, seaY, Math.round(cp.z / 500) * 500); R.seaU.amt.value = c.sea * 0.55;
+  // storm cloud band
+  const bandY = (H1 - H0) * c.bandH;
+  R.band.visible = c.band > 0.02 && !UI.ride; R.band.position.set(Math.round(cp.x / 500) * 500, bandY, Math.round(cp.z / 500) * 500);
+  R.bandU.amt.value = c.band * 0.17; R.bandU.litC.value.setRGB(0.93, 0.94, 0.96).lerp(_c.setRGB(0.7, 0.73, 0.78), smoothstep(0.6, 1, c.cover));
   // how much snow is falling where the camera is: everywhere in steady snowfall, under the clouds in showers
   const wx3 = UI.ski ? W3(UI.ski.x, UI.ski.y, 0, _v2) : cp;
   const local = cloudCovCPU(wx3.x, wx3.z, c.cover);
@@ -288,6 +301,8 @@ function updateWeather(rdt) {
   // trees bend with the wind; plumes stream off the ridges
   if (R.swayU) R.swayU.value.set(Math.cos(WX.dir) * c.wind * 0.055, Math.sin(WX.dir) * c.wind * 0.055, frameT);
   updatePlumes(dt, rdt);
+  if (!UI.preview) snowUpdate(dt);
+  R.freshU.value += (smoothstep(2, 32, SNOW.fresh) - R.freshU.value) * Math.min(1, rdt * 0.5);
 }
 
 // ---- spindrift: snow plumes torn off ridge crests and summits in high wind ----

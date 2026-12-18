@@ -50,7 +50,7 @@ function computeVisitors() {
 }
 function perfectWeather() { Object.assign(G.wx, { cond: 'sunny', hi: -4, lo: -9, newSnow: 0, base: 160, amt: 0, rain: 0, dry: 0 }); }
 function planDay() { G.forecast = computeVisitors(); arrivals = []; }
-function conditionsUpdate() { for (const t of G.trails) { t.snowDepth = 160; t.closedSnow = false; if (t.state !== 'powder') t.state = 'groomed'; } }
+function conditionsUpdate() { for (const t of G.trails) { t.snowDepth = 160; t.closedSnow = !!t.avyClosed; if (t.state !== 'powder') t.state = 'groomed'; } }
 function morning() {}
 function endOfDay() {}
 function applySpring() { if (G.wx.hi > 4) for (const t of G.trails) if (t.state !== 'groomed' || G.wx.hi > 7) t.state = 'slush'; }
