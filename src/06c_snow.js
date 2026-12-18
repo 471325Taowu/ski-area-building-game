@@ -3,7 +3,7 @@
 // open avalanche terrain close; once it eases, ski patrol works through them with explosives, sets off small slides
 // and opens each one to untracked snow. A Ski Patrol HQ makes the work go faster.
 const SNOW = { fresh: 0, since: 0, work: null, slides: [], warned: -1e9, storm: false };
-function snowReset() { SNOW.fresh = 0; SNOW.since = 0; SNOW.work = null; SNOW.slides.length = 0; SNOW.storm = false; }
+function snowReset() { SNOW.fresh = 0; SNOW.since = 0; SNOW.work = null; SNOW.slides.length = 0; SNOW.storm = false; SNOW.groomedAt = 0; }
 // avalanche terrain: black runs and steeper whose steep pitch lies in the open, above the trees or in a big clearing
 function trailAvy(t) {
   if (t._avyK === t.len) return t._avy;
@@ -22,10 +22,10 @@ function snowUpdate(dt) {
   if (falling > 0.12) SNOW.fresh += falling * 0.17 * dt;
   else SNOW.fresh = Math.max(0, SNOW.fresh - dt * (0.01 + SNOW.fresh * 0.0006));
   SNOW.since = Math.min(SNOW.since, SNOW.fresh);
-  // every 8 cm of new snow resets the ungroomed runs to untracked powder
+  // every 8 cm of new snow buries every run: untracked powder until it is skied out or groomed
   if (SNOW.fresh - SNOW.since >= 8) {
     SNOW.since = SNOW.fresh;
-    for (const t of G.trails) if ((!t.groom || t.diff >= 2) && !t.avyClosed) { t.state = 'powder'; t.runsToday = 0; }
+    for (const t of G.trails) if (!t.avyClosed) { t.state = 'powder'; t.runsToday = 0; t._gsec = []; refreshQ.add(t); }
   }
   // storm: heavy snow piling up, or wind loading new snow onto the lee slopes
   const storm = (c.snow > 0.55 && SNOW.fresh > 12) || (c.wind > 11 && SNOW.fresh > 8);
@@ -50,14 +50,68 @@ function snowUpdate(dt) {
         w.left -= dt;
         if (w.left <= 4 && !w.shot) { w.shot = true; avyBlast(w.t); }
         if (w.left <= 0) {
-          const t = w.t; t.avyClosed = false; t.closedSnow = false; t.state = 'powder'; t.runsToday = 0; SNOW.work = null;
+          const t = w.t; t.avyClosed = false; t.closedSnow = false; t.state = 'powder'; t.runsToday = 0; t._gsec = []; refreshQ.add(t); SNOW.work = null;
           if (!UI.preview) toast(`Ski patrol has opened <b>${esc(t.name)}</b>: ${freshCm()} cm of untracked powder.`, 'good', 4500);
         }
       }
     }
   }
+  // after a storm the snowcats come out and groom the runs that are set to be groomed
+  SNOW.groomedAt = Math.min(SNOW.groomedAt ?? 0, SNOW.fresh);
+  if (falling < 0.12 && !cats.length && SNOW.fresh - SNOW.groomedAt >= 8) { SNOW.groomedAt = SNOW.fresh; startGrooming(); }
+  updCats(dt);
   updSlides(dt);
 }
+// ---------- snowcats ----------
+// each garage sends out three cats; between them they groom up to the garage's nightly length, longest runs first
+function startGrooming() {
+  const gar = G.blds.filter(b => b.type === 'garage'); if (!gar.length) return;
+  let cap = gar.length * BLD_TYPES.garage.groomKm * 1000;
+  const todo = G.trails.filter(t => t.groom && !t.avyClosed && t.state !== 'groomed').sort((a, b) => b.len - a.len);
+  const list = []; for (let i = 0; i < gar.length * 3; i++) list.push({ secs: [], tot: 0, d: 0, wait: i * 5, done: 0 });
+  let n = 0;
+  for (const t of todo) {
+    if (t.len > cap) continue; cap -= t.len; n++;
+    // long runs are split into sections so several cats work on them at once
+    const ns = Math.max(1, Math.min(list.length, Math.round(t.len / 1100))); t._groomLeft = ns;
+    t._gsec = [];
+    for (let q = 0; q < ns; q++) { const c = list.reduce((a, b) => a.tot <= b.tot ? a : b), sc = { t, a: t.len * q / ns, b: t.len * (q + 1) / ns, g: 0 }; t._gsec.push(sc); c.secs.push(sc); c.tot += t.len / ns; }
+  }
+  cats = list.filter(c => c.tot > 0);
+  if (n && !UI.preview) toast(`Snowcats are out grooming ${n} run${n > 1 ? 's' : ''} after the storm.`, 'good', 4000);
+}
+const CAT_V = 7; // m/s: faster than a real cat, so you can watch a run get done
+function updCats(dt) {
+  for (let i = cats.length - 1; i >= 0; i--) {
+    const c = cats[i];
+    if (c.wait > 0) { c.wait -= dt; continue; }
+    c.d += CAT_V * dt;
+    // fresh corduroy behind the cat: repaint the stretch it has just groomed every couple of seconds
+    const cp = catPos(c);
+    if (cp) {
+      const sc = c.secs.find(q => q.t === cp.t && cp.d >= q.a - 0.01 && cp.d <= q.b + 0.01);
+      if (sc) sc.g = cp.d - sc.a;
+      c.pt = (c.pt || 0) + dt;
+      if (c.pt > 2) { c.pt = 0; const [x0, y0] = trailPoint(cp.t, Math.max(0, cp.d - 40)), [x1, y1] = trailPoint(cp.t, cp.d), r = cp.t.w / 2 + 12;
+        refreshTerrain(Math.min(x0, x1) - r, Math.max(x0, x1) + r, Math.min(y0, y1) - r, Math.max(y0, y1) + r); }
+    }
+    // a run gets its corduroy back once every section of it is done
+    let acc = 0;
+    for (let k = 0; k < c.secs.length; k++) {
+      const sc = c.secs[k]; acc += sc.b - sc.a;
+      if (k >= c.done && c.d >= acc) { c.done = k + 1; const t = sc.t; sc.g = sc.b - sc.a; if (--t._groomLeft <= 0 && G.trails.includes(t) && !t.avyClosed) { t.state = 'groomed'; t.runsToday = 0; t._gsec = null; refreshQ.add(t); } }
+    }
+    if (c.d >= c.tot) cats.splice(i, 1);
+  }
+}
+// where a cat is right now: on which run and how far down it
+function catPos(c) {
+  if (c.wait > 0) return null;
+  let d = c.d;
+  for (const sc of c.secs) { const l = sc.b - sc.a; if (d <= l) return G.trails.includes(sc.t) ? { t: sc.t, d: sc.a + d } : null; d -= l; }
+  return null;
+}
+
 // the charge goes off near the top of the steep pitch and a slab runs down the fall line
 function avyBlast(t) {
   const i0 = Math.max(0, Math.min(t.pts.length - 1, (t.pts.findIndex((p, i) => t.h[0] - t.h[i] > 30) + 1 || 1) - 1));

@@ -642,7 +642,31 @@ function machineGeo(kind) {
     b.box(0.4, 0.6, 0.4, 0, 1.1, 0, '#333');
   } else if (kind === 'rotor') { b.box(13, 0.08, 0.5, 0, 0, 0, '#2b2b2b'); b.box(0.5, 0.08, 13, 0, 0, 0, '#2b2b2b'); }
   else if (kind === 'dozer') { b.box(2.6, 1.3, 3.4, 0, 0.6, 0, '#f2b632'); b.box(1.8, 1.4, 1.6, 0, 1.9, -0.6, '#f2b632'); b.box(1.6, 1, 1.4, 0, 2.0, -0.6, '#9ad1ff'); b.box(3.6, 1.1, 0.3, 0, 0.1, 2.3, '#555'); for (const s of [-1, 1]) b.box(0.6, 0.9, 3.8, s * 1.4, 0, 0, '#2b2b2b'); }
-  else if (kind === 'cat') { b.box(2.8, 1.4, 4, 0, 0.7, 0, '#d7263d'); b.box(2.2, 1.5, 1.8, 0, 2.1, 0.4, '#d7263d'); b.box(2, 1, 1.5, 0, 2.3, 0.5, '#9ad1ff'); b.box(4.2, 1, 0.4, 0, 0.3, 2.6, '#ddd'); for (const s of [-1, 1]) b.box(0.9, 1, 4.4, s * 1.6, 0, 0, '#222'); b.box(3, 0.3, 1.2, 0, 0.2, -2.6, '#888'); }
+  else if (kind === 'cat') {
+    // snow groomer: wide rubber tracks, a cab with wraparound glass, a light bar, a curved front blade and a rear tiller
+    const RED = '#d7263d', DK = '#23272c', GLS = '#8fb6d6';
+    for (const sx of [-1, 1]) {
+      b.box(1.15, 0.95, 4.6, sx * 1.55, 0.05, 0, DK);
+      for (const z of [-1.6, -0.55, 0.5, 1.55]) b.put('cyl', 0.8, 0.22, 0.8, sx * 1.55, 0.5, z, '#4a5058', 0, 0, PI / 2);
+      b.box(1.2, 0.06, 4.4, sx * 1.55, 1.0, 0, '#3a3f45');
+    }
+    b.box(2.0, 0.9, 4.2, 0, 0.75, -0.1, RED);                         // hull
+    b.box(2.1, 0.75, 1.6, 0, 1.55, -1.1, RED);                        // engine deck
+    b.box(1.9, 0.35, 1.9, 0, 1.6, 0.7, RED);                          // cab base
+    b.box(1.86, 1.05, 1.75, 0, 1.95, 0.7, GLS);                       // glass
+    b.box(1.96, 0.16, 1.95, 0, 3.0, 0.7, RED);                        // roof
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(0.08, 1.05, 0.08, sx * 0.92, 1.95, 0.7 + sz * 0.86, DK);
+    b.box(1.5, 0.14, 0.18, 0, 3.16, 1.45, DK); for (const sx of [-0.55, -0.18, 0.18, 0.55]) b.box(0.2, 0.14, 0.06, sx, 3.16, 1.55, '#fff3c4');
+    b.put('cyl', 0.2, 0.22, 0.2, 0.6, 3.27, 0.2, '#ff9a1a');            // beacon
+    // front blade on its push arms
+    for (const sx of [-0.8, 0.8]) b.box(0.18, 0.18, 1.0, sx, 0.75, 2.4, DK);
+    b.box(4.3, 1.1, 0.18, 0, 0.15, 3.05, '#e6e9ec', 0, -0.18);
+    for (const sx of [-1, 1]) b.box(0.12, 1.1, 0.5, sx * 2.15, 0.15, 2.9, '#e6e9ec', sx * 0.35);
+    // tiller and finisher comb at the back
+    b.box(0.3, 0.3, 1.1, 0, 0.6, -2.55, DK);
+    b.put('cyl', 0.8, 4.0, 0.8, 0, 0.4, -3.2, '#8a9096', 0, 0, PI / 2);
+    b.box(4.0, 0.08, 0.9, 0, 0.05, -3.9, '#b8bec4');
+  }
   else if (kind === 'truck') { b.box(2.4, 1.1, 6.5, 0, 0.6, 0, '#e8e8e8'); b.box(2.4, 2.1, 2, 0, 1.5, 2.6, '#f2b632'); b.box(2.2, 0.9, 0.2, 0, 2, 3.62, '#9ad1ff'); b.put('cyl', 2.3, 3.6, 2.3, 0, 2.6, -0.9, '#d0d4d8', 0, PI / 2 - 0.2); }
   const g = b.geo(); g.userData.shared = true; return g;
 }
@@ -679,23 +703,22 @@ function drawMachines(rdt) {
       if (!G.paused && rnd() < rdt * 4) puff(o.x, o.y, 2, 1, 4);
     } else if (o.kind === 'lift' && st.i === 0 && !G.paused && rnd() < rdt * 5) { const f = clearFrac(o); puff(lerp(o.x0, o.x1, f), lerp(o.y0, o.y1, f), 3, 1.5, 4); }
   }
-  // grooming snowcats at night
-  const night = G.clock >= NIGHT_T || G.clock < MORNING_T;
-  if (night && cats.length) {
-    const span = (24 - 17.25 + 7) * 3600, prog = ((G.clock - NIGHT_T + 24 * 3600) % (24 * 3600)) / span;
+  // snowcats grooming after a storm: headlights on in grey weather, snow kicked up by the tiller
+  if (cats.length) {
+    const lit = 0.25 + (R.oc || 0) * 0.75;
     for (const c of cats) {
-      let d = clamp((prog - c.off) / 0.8, 0, 1) * c.tot; c.x = undefined;
-      if (d <= 0 || d >= c.tot) continue;
-      let t = null; for (const tr of c.trails) { if (d <= tr.len) { t = tr; break; } d -= tr.len; }
-      if (!t || !G.trails.includes(t)) continue;
+      const cp = catPos(c); c.x = undefined;
+      if (!cp) continue;
+      const t = cp.t, d = cp.d;
       const [x, y] = trailPoint(t, d), [x2, y2] = trailPoint(t, d + 4);
       c.x = x; c.y = y; c.dx = x2 - x; c.dy = y2 - y;
       const yaw = Math.atan2(c.dx, c.dy), z = hAt(x, y), sc = vsc(x, y, z);
       placeMachine(poolGet('cat'), x, y, z, yaw, sc);
       const fx = x + Math.sin(yaw) * 14 * sc, fy = y + Math.cos(yaw) * 14 * sc;
-      glowAt(x + Math.sin(yaw) * 3 * sc, y + Math.cos(yaw) * 3 * sc, z + 2 * sc, 6 * sc, 1, 0.95, 0.8, 0.9);
-      glowAt(fx, fy, hAt(fx, fy) + 0.5, 22 * sc, 1, 0.95, 0.75, 0.35);
+      glowAt(x + Math.sin(yaw) * 3 * sc, y + Math.cos(yaw) * 3 * sc, z + 2 * sc, 6 * sc, 1, 0.95, 0.8, 0.9 * lit);
+      glowAt(fx, fy, hAt(fx, fy) + 0.5, 22 * sc, 1, 0.95, 0.75, 0.35 * lit);
       glowAt(x - Math.sin(yaw) * 2.5 * sc, y - Math.cos(yaw) * 2.5 * sc, z + 3.2 * sc, 2.5 * sc, 1, 0.5, 0.2, 0.9);
+      if (!G.paused && rnd() < 0.5 && parts.length < PMAX - 50) { const bx = x - Math.sin(yaw) * 4.2 * sc, by = y - Math.cos(yaw) * 4.2 * sc; parts.push({ x: bx + rr(-1.5, 1.5), y: by + rr(-1.5, 1.5), z: hAt(bx, by) + 0.6, vx: rr(-1, 1), vy: rr(-1, 1), vz: rr(0.5, 1.8), life: 0, max: rr(0.8, 1.6), k: 0 }); }
     }
   }
   poolHide();

@@ -329,7 +329,12 @@ function stampTrail(M, t, r, from, to) {
 }
 function rebuildMask() {
   TMASK.fill(0); CMASK.fill(0);
-  for (const t of G.trails) { stampTrail(TMASK, t, t.w / 2, 0, 1e9); stampTrail(CMASK, t, t.w / 2 + 1, 0, 1e9); }
+  for (const t of G.trails) {
+    stampTrail(CMASK, t, t.w / 2 + 1, 0, 1e9);
+    // corduroy only where it has been groomed: a run buried in new powder shows plain snow until the cats have been over it
+    if (t.state !== 'powder') stampTrail(TMASK, t, t.w / 2, 0, 1e9);
+    else if (t._gsec) for (const sc of t._gsec) if (sc.g > 0) stampTrail(TMASK, t, t.w / 2, sc.a, sc.a + sc.g);
+  }
   for (const t of G.projects) {
     if (t.kind !== 'trail') continue;
     const cf = clearFrac(t), gf = gradeFrac(t);

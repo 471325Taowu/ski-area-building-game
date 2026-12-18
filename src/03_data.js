@@ -15,7 +15,7 @@ const BLD_TYPES = {
   rental: { name: 'Rental Shop', desc: 'Skis and boards for guests without gear.', w: 2, h: 2, cost: 140000, upkeep: 450, maxSlope: 14 },
   school: { name: 'Ski School', desc: 'Lessons turn beginners into intermediates. Families love it.', w: 3, h: 2, cost: 180000, upkeep: 850, maxSlope: 14 },
   patrol: { name: 'Patrol Hut', desc: 'Ski patrol reduces injuries within 900 m.', w: 2, h: 2, cost: 110000, upkeep: 650, maxSlope: 22, radius: 900 },
-  garage: { name: 'Snowcat Garage', desc: 'Three snowcats groom up to 12 km of trails every night.', w: 3, h: 2, cost: 320000, upkeep: 1300, maxSlope: 14, groomKm: 12 },
+  garage: { name: 'Snowcat Garage', desc: 'Three snowcats groom up to 12 km of runs back to corduroy after every storm.', w: 3, h: 2, cost: 320000, upkeep: 1300, maxSlope: 14, groomKm: 12 },
   snowgun: { name: 'Snow Gun', desc: 'Makes snow on trails within 150 m on cold nights.', w: 1, h: 1, cost: 32000, upkeep: 0, maxSlope: 40, radius: 150 },
   hotel: { name: 'Grand Hotel', desc: '300 beds: overnight guests, nightly revenue and more visitors.', w: 5, h: 4, cost: 1500000, upkeep: 2800, maxSlope: 12, beds: 300 },
 };
