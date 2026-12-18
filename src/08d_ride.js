@@ -27,6 +27,15 @@ function seatedFigure(b, x, y, z, col, parts = { body: true, head: true, legs: t
     P(0.25, 0.08, 0.05, 0, 0.73, -0.04, '#f2b632');
   }
 }
+// a standing person holding their skis upright (or a cabin operator without them)
+function standingFigure(b, x, y, z, col, flip = false, noSkis = false) {
+  const f = flip ? -1 : 1;
+  for (const s of [-1, 1]) { b.box(0.16, 0.82, 0.18, x + s * 0.11, y, z, col.pants); b.box(0.15, 0.14, 0.3, x + s * 0.11, y, z + f * 0.05, '#2a2f35'); }
+  b.box(0.46, 0.64, 0.28, x, y + 0.82, z, col.jacket);
+  for (const s of [-1, 1]) b.box(0.12, 0.56, 0.13, x + s * 0.3, y + 0.86, z + f * 0.03, col.jacket);
+  b.box(0.23, 0.25, 0.24, x, y + 1.46, z, '#f1c9a5'); b.box(0.27, 0.15, 0.28, x, y + 1.64, z - f * 0.01, col.helmet || '#262b31');
+  if (!noSkis) { b.box(0.09, 1.72, 0.03, x + 0.42, y + 0.05, z + f * 0.12, col.skis || '#d7263d'); b.box(0.09, 1.66, 0.03, x + 0.5, y + 0.05, z + f * 0.12, col.skis || '#d7263d'); }
+}
 function randCol(rng) { const p = a => a[Math.floor(rng() * a.length)]; return { jacket: p(RIDE_JK), pants: p(PANTS), helmet: p(['#262b31', '#f4f1ea', '#d7263d', '#1d63d6', '#3b3f46']), skis: p(SKIS) }; }
 
 function initSeatMeshes() {
@@ -48,7 +57,31 @@ function buildRideRig(L, rng) {
   const rig = new THREE.Group(), b = new GB(), bar = new GB();
   const me = { jacket: '#1d63d6', pants: '#2c3440', helmet: '#262b31', skis: '#d7263d' };
   let eye, barPivot = null, mySeat = 0;
-  if (T.cabin) {
+  if (T.tram) {
+    // inside a 60-person tram cabin: standing room, windows all round, an operator at the front
+    const W = 4.0, D = 7.3, y0 = -7.45, y1 = -4.7, sill = -6.35, head = -4.95, wall = '#e9edf1';
+    b.box(1.2, 0.8, 5.5, 0, -0.55, 0, DARK); b.beam([0, -0.9, -1.0], [0, y1, -1.0], 0.2, DARK); b.beam([0, -0.9, 1.0], [0, y1, 1.0], 0.2, DARK);
+    b.box(W, 0.08, D, 0, y0, 0, '#3a4148');
+    b.box(W, 0.12, D, 0, y1 - 0.12, 0, col); b.box(W - 0.2, 0.02, D - 0.2, 0, y1 - 0.14, 0, '#f4f6f8');
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) b.box(0.12, y1 - y0, 0.12, sx * (W / 2 - 0.06), y0, sz * (D / 2 - 0.06), DARK);
+    for (const s of [-1, 1]) {
+      b.box(W, sill - y0, 0.05, 0, y0, s * (D / 2 - 0.025), col); b.box(0.05, sill - y0, D, s * (W / 2 - 0.025), y0, 0, col);
+      b.box(W, y1 - head, 0.05, 0, head, s * (D / 2 - 0.025), col); b.box(0.05, y1 - head, D, s * (W / 2 - 0.025), head, 0, col);
+      b.box(W - 0.1, 0.05, 0.08, 0, sill, s * (D / 2 - 0.06), DARK); b.box(0.08, 0.05, D - 0.1, s * (W / 2 - 0.06), sill, 0, DARK);
+      for (const m of [-1, 1]) b.box(0.05, head - sill, 0.05, m * 0.7, sill, s * (D / 2 - 0.03), DARK);
+      for (const m of [-1.2, 0, 1.2]) b.box(0.05, head - sill, 0.05, s * (W / 2 - 0.03), sill, m * 1.8, DARK);
+      b.box(0.05, 0.05, D - 0.6, s * 0.7, y1 - 0.5, 0, '#9aa3ab');                                   // grab rails
+      for (const m of [-2, -0.5, 1, 2.5]) b.box(0.03, 0.32, 0.03, s * 0.7, y1 - 0.82, m, '#9aa3ab');
+    }
+    b.box(1.1, 1.0, 0.45, -1.2, y0, D / 2 - 0.4, '#3a4148'); b.box(1.0, 0.06, 0.4, -1.2, y0 + 1.0, D / 2 - 0.42, '#1b2a38');
+    standingFigure(b, -1.2, y0, D / 2 - 0.95, { jacket: '#c9302c', pants: '#2c3440', helmet: '#262b31' }, false, true);
+    for (let i = 0; i < 16; i++) {
+      const x = (rng() - 0.5) * (W - 0.9), z = (rng() - 0.5) * (D - 1.4) - 0.6;
+      if (z > D / 2 - 1.8 && x > 0) continue;
+      standingFigure(b, x, y0, z, randCol(rng), rng() < 0.5);
+    }
+    mySeat = 0; eye = new THREE.Vector3(0.05, y0 + 1.68, D / 2 - 0.55);
+  } else if (T.cabin) {
     // cabin interior, seen from the inside
     const W = 2.1, D = 2.3, y0 = -3.6, y1 = -1.3, sill = -2.72, head = -1.55, wall = '#e9edf1';
     b.box(0.3, 0.3, 0.8, 0, -0.25, 0, DARK); b.beam([0, -0.1, 0], [0, y1, 0], 0.12, DARK);
@@ -170,6 +203,7 @@ function rideSpeedProfile(r, L) {
   const T = L.T, line = T.speed;
   if (T.surface) return line;
   if (L.windHold) return 0; // stopped on a wind hold
+  if (T.tram) { const a = 0.55; return Math.min(line, 0.8 + Math.sqrt(2 * a * r.d), 0.35 + Math.sqrt(2 * a * Math.max(0, L.clen - 2.5 - r.d))); }
   if (!T.express) return Math.min(line, 0.6 + r.t * 1.2);
   return line; // the station crawl is in the cable mapping (detS), shared with every chair
 }
@@ -181,7 +215,7 @@ function ridePose(rdt) {
   // keyboard look
   const kx = (keys.has('arrowleft') || keys.has('a') ? 1 : 0) - (keys.has('arrowright') || keys.has('d') ? 1 : 0), ky = (keys.has('arrowup') || keys.has('w') ? 1 : 0) - (keys.has('arrowdown') || keys.has('s') ? 1 : 0);
   if (kx || ky) rideLook(-kx * rdt * 330, ky * rdt * 330);
-  if (L.windHold && !r.heldMsg) { r.heldMsg = 1; rideMsg('<b>Wind hold.</b> The lift has stopped and the chair rocks in the gusts. It restarts when the wind eases.', 6); sfx('bar'); }
+  if (L.windHold && !r.heldMsg) { r.heldMsg = 1; rideMsg(`<b>Wind hold.</b> The lift has stopped and the ${T.cabin ? 'cabin' : 'chair'} rocks in the gusts. It restarts when the wind eases.`, 6); sfx('bar'); }
   else if (!L.windHold) r.heldMsg = 0;
   // travel
   const fast = keys.has('f') || keys.has('shift');
@@ -192,11 +226,11 @@ function ridePose(rdt) {
   r.d = Math.min(L.clen, r.d + r.v * rdt * rate);
   // towers: the chair rolls over the sheave train
   while (r.twi < r.tw.length && (T.express ? detS(L, r.d) : r.d) >= r.tw[r.twi] - 1.2) {
-    r.twi++; r.vb += 0.16 + r.v * 0.02; r.vbob -= 0.55; r.va += (r.rng() - 0.5) * 0.08;
+    r.twi++; r.vb += 0.16 + r.v * 0.02 + (T.tram ? 0.12 : 0); r.vbob -= 0.55; r.va += (r.rng() - 0.5) * 0.08;
     if (rate < 4) sfx('sheave');
   }
   // pendulum swing (real time, not sped up)
-  const w2 = 9.81 / 2.6, wind = (WX.cur.wind || 0.2);
+  const w2 = 9.81 / (T.tram ? 6.5 : 2.6), wind = (WX.cur.wind || 0.2);
   const gust = Math.sin(r.t * 0.37) * 0.6 + Math.sin(r.t * 1.13 + 1.7) * 0.4;
   r.va += (-w2 * r.sa - 0.32 * r.va + gust * wind * 0.05) * rdt; r.sa += r.va * rdt;
   r.vb += (-w2 * r.sb - 0.42 * r.vb - acc * 0.05) * rdt; r.sb += r.vb * rdt;
@@ -230,7 +264,7 @@ function ridePose(rdt) {
       R.cam.near = 1;
       const t = G.trails.filter(t => t.open && hyp(t.pts[0][0] - L.exitX, t.pts[0][1] - L.exitY) < 80)[0];
       const h = t ? Math.atan2(t.pts[Math.min(4, t.pts.length - 1)][0] - t.pts[0][0], t.pts[Math.min(4, t.pts.length - 1)][1] - t.pts[0][1]) : Math.atan2(L.ux, L.uy);
-      const ex = T.cabin ? 17 : T.surface ? 5 : 10, sx = L.x1 + L.ux * ex, sy = L.y1 + L.uy * ex;
+      const ex = T.tram ? 26 : T.cabin ? 17 : T.surface ? 5 : 10, sx = L.x1 + L.ux * ex, sy = L.y1 + L.uy * ex;
       startSki(sx, sy, Math.atan2(L.ux, L.uy), { v: 3.2, from, steerTo: h, quiet: true });
       skiMsg(`Top of ${esc(L.name)}${t ? ` · ${diffBadge(t.diff, 14)} ${esc(t.name)}` : ''}`, 2.2);
       return skiPose(0);

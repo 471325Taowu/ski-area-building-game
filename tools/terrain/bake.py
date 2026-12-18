@@ -9,6 +9,10 @@ SITES = {
  'kitz': dict(lat=47.4315, lon=12.3775, bear=220),
  'hood': dict(lat=45.3345, lon=-121.707, bear=10),
  'taos': dict(lat=36.5865, lon=-105.4415, bear=138),
+ 'jh':   dict(lat=43.5860, lon=-110.8765, bear=267),
+ 'bsky': dict(lat=45.2803, lon=-111.4370, bear=258, sm=1, zin=12),
+ 'stan': dict(lat=47.1515, lon=10.2244, bear=309),
+ 'nis':  dict(lat=42.8691, lon=140.6696, bear=308),
 }
 OUT_R, OUT_STEP = 18000, 100
 def enc(A, q):
@@ -24,14 +28,14 @@ def bake(name, zin=14, zout=11):
     s = SITES[name]
     la, lo = grid(s['lat'], s['lon'], s['bear'], W, H, HC / 2)
     lat0, lat1, lon0, lon1 = la.min() - .002, la.max() + .002, lo.min() - .002, lo.max() + .002
-    M = Mosaic(zin, lat0, lon0, lat1, lon1)
+    M = Mosaic(s.get('zin', zin), lat0, lon0, lat1, lon1)
     hi = M.sample(la, lo)
     # 2x supersampled -> 7.5 m grid with a small box filter
     Hm = hi[::2, ::2].copy()
     pad = np.pad(hi, 1, mode='edge')
     sm = (pad[1:-1, 1:-1] * 4 + pad[:-2, 1:-1] + pad[2:, 1:-1] + pad[1:-1, :-2] + pad[1:-1, 2:]) / 8
     Hm = sm[::2, ::2]
-    for _ in range(2):
+    for _ in range(2 + s.get('sm', 0)):
         p = np.pad(Hm, 1, mode='edge'); Hm = (p[1:-1, 1:-1] * 4 + p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) / 8
     assert Hm.shape == (361, 481), Hm.shape
     # outer, same rotation, centred on the map

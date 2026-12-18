@@ -29,7 +29,7 @@ function starsHTML(v) {
 }
 function trailKm(openOnly = true) { let s = 0; for (const t of G.trails) if (!openOnly || (t.open && !t.closedSnow)) s += t.len; return s / 1000; }
 function fairPrice() { return Math.round(26 + 9 * stars() + 6.5 * Math.sqrt(trailKm())); }
-function uphillCap() { let s = 0; for (const L of G.lifts) if (L.open) s += L.T.cap; return s; }
+function uphillCap() { let s = 0; for (const L of G.lifts) if (L.open) s += liftCap(L); return s; }
 
 const DAY_T = 11.75 * 3600; // it is always a bright late morning on the mountain
 function appeal() {
@@ -100,6 +100,7 @@ const GOALS = [
   { id: 'stars3', t: 'Three stars', d: 'Reach a 3-star rating.', f: () => stars() >= 3 },
   { id: 'km20', t: 'Big mountain', d: 'Build 20 km of trails.', f: () => trailKm(false) >= 20 },
   { id: 'gondola', t: 'Landmark', d: 'Build a Gondola.', f: () => G.lifts.some(L => L.type === 'gondola') },
+  { id: 'tram', t: 'To the summit', d: 'Build an Aerial Tram.', f: () => G.lifts.some(L => L.type === 'tram') },
   { id: 'crowd2', t: 'Bluebird crowd', d: 'Have 500 guests on the mountain at once.', f: () => skiers.length >= 500 },
   { id: 'stars5', t: 'Five-star resort', d: 'Reach a 4.5-star rating.', f: () => stars() >= 4.5 },
 ];

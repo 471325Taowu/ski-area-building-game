@@ -205,7 +205,7 @@ function renderInsp(force) {
   } else if (o.kind === 'lift') {
     const T = o.T, w = liftWait(o) * CLOCK_PER_SIM / 60;
     h += `<h2><span class="ic">${ICONS[o.type]}</span><input data-name value="${esc(o.name)}" aria-label="Lift name"></h2><div class="sub">${T.name} · ${o.windHold ? '<b style="color:var(--red)">Wind hold</b>' : o.open ? 'Open' : 'Closed'}</div>
-    <div class="kv"><span>Length</span><b>${fmtDist(o.len)}</b><span>Vertical rise</span><b>${Math.round(o.vert)} m</b><span>Ride time</span><b>${Math.floor(o.rideTime / 60)}:${String(Math.round(o.rideTime % 60)).padStart(2, '0')}</b><span>Capacity</span><b>${T.cap.toLocaleString()} / h</b>
+    <div class="kv"><span>Length</span><b>${fmtDist(o.len)}</b><span>Vertical rise</span><b>${Math.round(o.vert)} m</b><span>Ride time</span><b>${Math.floor(o.rideTime / 60)}:${String(Math.round(o.rideTime % 60)).padStart(2, '0')}</b><span>Capacity</span><b>${liftCap(o).toLocaleString()} / h</b>
     <span>In line now</span><b>${o.queue.length}</b><span>Wait</span><b style="color:${w > 15 ? 'var(--red)' : 'inherit'}">${w < 1 ? 'none' : Math.round(w) + ' min'}</b><span>Rides</span><b>${o.ridesSeason.toLocaleString()}</b>${T.belt ? '' : `<span>Wind at the top</span><b style="color:${o.windHold ? 'var(--red)' : 'inherit'}">${kmh(liftWind(o))} km/h</b><span>Stops in gusts over</span><b>${kmh(WIND_TOL[o.type])} km/h</b>`}</div>`;
     if (o.windHold) h += '<p class="tag" style="background:#fbe9eb;white-space:normal">Stopped on a wind hold. It restarts on its own when the gusts ease. Lower, sheltered lines hold less often.</p>';
     if (!o.topOpts || (!o.topOpts.trails.length && !o.topOpts.lifts.length)) h += '<p class="tag" style="background:#fbe9eb;white-space:normal">No trail starts at the top yet. Draw one from the top station.</p>';
@@ -542,7 +542,7 @@ function onWheel(e) {
   if (UI.ski) return;
   if (UI.tool === 'towers' && UI.editLift) {
     const i = towerHit(UI.editLift, x, y);
-    if (i >= 0) { const L = UI.editLift, m = L.man[i]; m.h = clamp(m.h - Math.sign(e.deltaY) * 1, TOWER_H[0], TOWER_H[1]); UI.towerSel = i; clearTimeout(UI.towT); liftEdited(L); drawLiftProfile(L); UI.towT = setTimeout(() => towerChanged(L), 250); return; }
+    if (i >= 0) { const L = UI.editLift, m = L.man[i]; m.h = clamp(m.h - Math.sign(e.deltaY) * 1, towerHR(L)[0], towerHR(L)[1]); UI.towerSel = i; clearTimeout(UI.towT); liftEdited(L); drawLiftProfile(L); UI.towT = setTimeout(() => towerChanged(L), 250); return; }
   }
   if (UI.tool === 'terrain' && (e.altKey || e.shiftKey)) { UI.brush.r = clamp(UI.brush.r - Math.sign(e.deltaY) * 5, 10, 140); renderFly(); return; }
   if (e.shiftKey) { orbitAround({ x: UI.cam.x, y: UI.cam.y }, -e.deltaY * 0.003, 0); return; }
@@ -714,10 +714,11 @@ function setShadows(on) {
 function showHelp() {
   openModal(`${XBTN}<h2>How to play</h2>
   <p>Build the ski area of your dreams. It is always a bright day with perfect snow: no budget, no seasons, just building, and skiing what you built.</p>
-  <h3>Your mountain</h3><p>Six of the mountains are real: their ground is built from public elevation data, so the ridges, bowls, chutes and gullies are where they are in real life. Your lifts and runs are your own; nothing of the real resort is placed for you. The made-up mountain is generated from a seed.</p>
+  <h3>Your mountain</h3><p>Ten of the mountains are real: their ground is built from public elevation data, so the ridges, bowls, chutes and gullies are where they are in real life. Your lifts and runs are your own; nothing of the real resort is placed for you. The made-up mountain is generated from a seed.</p>
   <h3>Getting started</h3><p>1. Pick <b>Lifts</b> and click near the parking lot for the bottom station, then up the slope for the top. 2. Shape the line on the side profile: drag towers to move them, drag up or down to change their height, click above the line to add one. Red dashes mean the chairs would drag through the snow. Press <b>Build this lift</b> (or Enter). 3. Pick <b>Trails</b> and drag from the lift top back down. Guests start arriving on their own.</p>
   <h3>Shape the mountain</h3><p><b>Terrain</b> brushes raise, lower, flatten and smooth the ground, clear glades and plant forest. Lifts and trails re-fit to the new ground. The slope colours are exact: green under 14°, blue to 22°, black to 31°, double black to 45°, purple cliffs beyond. Hover anywhere to read the angle. A trail is rated by its steepest 30 m stretch.</p>
   <h3>Make it yours</h3><p><b>Park</b> places jumps, rails, a halfpipe, slalom gates and decorations (R rotates). Select a built chairlift and choose <b>Edit towers</b> to reopen its profile and reshape it.</p>
+  <h3>Lifts</h3><p>Magic carpets and T-bars suit gentle beginner slopes. Chairlifts and gondolas carry the most people. The <b>Aerial Tram</b> is different: two 60-person cabins shuttle back and forth on long, high spans with few towers, so it can climb to a rocky summit where nothing else fits, but it moves fewer people per hour.</p>
   <h3>Weather and wind</h3><p>The weather moves through bluebird days, cloud, snow showers, heavy snowfall, blizzards and high winds; open the weather button in the top bar to see what is coming or to fix one. When gusts at the top of a lift pass what it can take, it goes on <b>wind hold</b>: chairs stop and rock, the queue waits, and it restarts once the wind drops. Gondolas and lifts on exposed ridges stop first; T-bars and lines kept low in the trees keep running longest. The lift designer shows how sheltered a line is and the wind speed it stops at. In a strong wind, snow streams off the ridges and the trees bend.</p>
   <h3>Go skiing</h3><p>Pick <b>Ski</b> and click anywhere to drop in, or press <b>Ski it</b> on a trail. Steer with <b>A/D</b> or the arrow keys, <b>W</b> to tuck, <b>S</b> to brake, <b>Space</b> to pop a jump, <b>V</b> to switch camera. Hit the kickers for big air. Stop near a lift to ride it back up.</p>
   <h3>Happy guests</h3><p>Guests want variety, short lines, food up the hill and a way back to the base. Click any skier to read their mind.</p>

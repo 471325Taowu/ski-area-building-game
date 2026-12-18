@@ -1,12 +1,13 @@
 // ---------- lift designer: a side profile of the line, like a lift engineer's drawing ----------
 // Used twice: right after both stations are placed (a draft you shape before building it),
 // and for "Edit towers" on a lift that already exists.
-const CHAIR_DROP = 3.4, CLEAR_MIN = 0.6, TOWER_H = [5, 40];
+const CLEAR_MIN = 0.6, TOWER_H = [5, 40], TRAM_H = [12, 75];
+const towerHR = L => L.T.tram ? TRAM_H : TOWER_H;
 function liftEdited(L) { computeLift(L); L.gv = (L.gv || 0) + 1; if (L.draft) R.prevKey = null; else refreshObj(L); }
 
 // sampled cable and chair path along the line; d = horizontal distance from the bottom station
 function liftProfile(L) {
-  const P = { d: [], g: [], c: [], k: [], spans: [], lowest: 1e9, lowD: 0, maxSpan: 0, steep: 0 };
+  const P = { d: [], g: [], c: [], k: [], spans: [], lowest: 1e9, lowD: 0, maxSpan: 0, steep: 0 }, DROP = hangOf(L.T);
   const n = Math.max(40, Math.min(400, Math.round(L.len2d / 4)));
   for (let i = 0; i <= n; i++) { const d = L.len2d * i / n; P.d.push(d); P.g.push(hAt(L.x0 + L.ux * d, L.y0 + L.uy * d)); }
   // the cable between supports, sagging under the chairs
@@ -17,9 +18,9 @@ function liftProfile(L) {
     P.maxSpan = Math.max(P.maxSpan, span); P.steep = Math.max(P.steep, Math.atan2(b.z - a.z, span) * DEG);
     const m = Math.max(4, Math.ceil(span / 6));
     for (let s = i ? 1 : 0; s <= m; s++) {
-      const u = s / m, d = da + span * u, cz = a.z + (b.z - a.z) * u - Math.sin(u * PI) * Math.min(6, span * 0.02);
-      const gz = hAt(L.x0 + L.ux * d, L.y0 + L.uy * d), cl = cz - CHAIR_DROP - gz;
-      P.c.push([d, cz]); P.k.push([d, cz - CHAIR_DROP, cl]);
+      const u = s / m, d = da + span * u, cz = a.z + (b.z - a.z) * u - Math.sin(u * PI) * sagOf(L.T, span);
+      const gz = hAt(L.x0 + L.ux * d, L.y0 + L.uy * d), cl = cz - DROP - gz;
+      P.c.push([d, cz]); P.k.push([d, cz - DROP, cl]);
       if (s > 0 && s < m && cl < P.lowest) { P.lowest = cl; P.lowD = d; }
     }
   }
@@ -31,7 +32,7 @@ function liftDesignHTML(L) {
   const types = Object.entries(LIFT_TYPES).filter(([k, t]) => !t.surface);
   return `<h3>${draft ? 'Design your ' + esc(T.name.toLowerCase()) : esc(L.name) + ' · towers'}</h3>
   ${draft ? `<div class="seg ltypes">${types.map(([k, t]) => `<button data-dlt="${k}" class="${L.type === k ? 'on' : ''}">${esc(t.short || t.name)}</button>`).join('')}</div>` : ''}
-  <div class="lpwrap"><canvas id="lp" class="lprof" aria-label="Side profile of the lift line"></canvas><div class="lpkey"><span><i class="kc"></i>Cable</span><span><i class="kk"></i>Chairs</span><span><i class="kt"></i>Tower, drag to move or resize</span></div></div>
+  <div class="lpwrap"><canvas id="lp" class="lprof" aria-label="Side profile of the lift line"></canvas><div class="lpkey"><span><i class="kc"></i>Cable</span><span><i class="kk"></i>${T.cabin ? 'Cabins' : 'Chairs'}</span><span><i class="kt"></i>Tower, drag to move or resize</span></div></div>
   <div id="lpMsg"></div>
   <div class="lpstats" id="lpStats"></div>
   <div class="seg"><button id="tAdd">Add tower</button><button id="tDel" ${UI.towerSel >= 0 ? '' : 'disabled'}>Remove tower</button><button id="tAuto">Auto-place</button></div>
@@ -44,13 +45,13 @@ function liftDesignStats(L) {
   const ex = T.belt ? 0.4 : liftExposure(L), exL = ex < 0.8 ? 'Sheltered' : ex < 1.05 ? 'Moderate' : 'Exposed', holdAt = kmh((WIND_TOL[L.type] || 99) / (ex * 1.25));
   $('#lpStats').innerHTML = `<span>Length<b>${fmtDist(L.len)}</b></span><span>Vertical<b>${Math.round(L.vert)} m</b></span><span>Average grade<b>${Math.round(L.vert / L.len2d * 100)}%</b></span>
   <span>Ride<b>${fmtT(L.rideTime)}</b></span><span>Towers<b>${L.towers.length}</b></span><span>Longest span<b>${Math.round(P.maxSpan)} m</b></span>
-  <span>Lowest chair<b class="${P.lowest < CLEAR_MIN ? 'bad' : P.lowest < 2 ? 'warn' : ''}">${P.lowest > 1e8 ? '-' : P.lowest.toFixed(1) + ' m'}</b></span><span>Capacity<b>${T.cap.toLocaleString('en-US')}/h</b></span>
+  <span>Lowest ${T.cabin ? 'cabin' : 'chair'}<b class="${P.lowest < CLEAR_MIN ? 'bad' : P.lowest < 2 ? 'warn' : ''}">${P.lowest > 1e8 ? '-' : P.lowest.toFixed(1) + ' m'}</b></span><span>Capacity<b>${liftCap(L).toLocaleString("en-US")}/h</b></span>
   ${sel ? `<span>Tower ${UI.towerSel + 1}<b>${Math.round(sel.h)} m tall</b></span>` : `<span>Wind exposure<b class="${ex > 1.05 ? 'warn' : ''}">${exL}</b></span>`}`;
   const low = (L.low || []).length;
-  $('#lpMsg').innerHTML = low ? `<div class="warnbox">Chairs would drag through the snow in ${low} spot${low > 1 ? 's' : ''} (red). Raise a tower nearby, or add one.</div>`
-    : P.maxSpan > 420 ? `<div class="warnbox">A ${Math.round(P.maxSpan)} m span is very long. It will work, but the cable swings in the wind.</div>`
-    : `<div class="okbox">Chairs clear the ground everywhere.</div>`;
-  if (!T.belt) $('#lpMsg').innerHTML += `<div class="lpwind">${ex > 1.05 ? 'The top station sits high and open: expect wind holds' : ex < 0.8 ? 'Low and sheltered: it keeps running in most wind' : 'Partly exposed: it may stop'} when the wind blows over about ${holdAt} km/h.${T.cabin ? ' Gondola cabins catch the wind more than chairs.' : ''}</div>`;
+  $('#lpMsg').innerHTML = low ? `<div class="warnbox">${T.cabin ? 'Cabins' : 'Chairs'} would drag through the snow in ${low} spot${low > 1 ? 's' : ''} (red). Raise a tower nearby, or add one.</div>`
+    : P.maxSpan > (T.tram ? 2200 : 420) ? `<div class="warnbox">A ${Math.round(P.maxSpan)} m span is very long. It will work, but the cable swings in the wind.</div>`
+    : `<div class="okbox">${T.cabin ? 'Cabins' : 'Chairs'} clear the ground everywhere.</div>`;
+  if (!T.belt) $('#lpMsg').innerHTML += `<div class="lpwind">${ex > 1.05 ? 'The top station sits high and open: expect wind holds' : ex < 0.8 ? 'Low and sheltered: it keeps running in most wind' : 'Partly exposed: it may stop'} when the wind blows over about ${holdAt} km/h.${T.tram ? ' Tram cabins are heavy and ride out stronger gusts than chairs or gondolas.' : T.cabin ? ' Gondola cabins catch the wind more than chairs.' : ''}</div>`;
 }
 function drawLiftProfile(L) {
   const cv2 = $('#lp'); if (!cv2) return;
@@ -127,7 +128,7 @@ function bindLiftDesign(L) {
     const M2 = L.man, i = drag.i, lo = i > 0 ? M2[i - 1].t : 0, hi = i < M2.length - 1 ? M2[i + 1].t : 1, gap = 12 / L.len2d;
     const t = clamp((x - M.pl) / M.sx / L.len2d, lo + gap, hi - gap), gz = hAt(L.x0 + L.ux * t * L.len2d, L.y0 + L.uy * t * L.len2d);
     const z = M.z0 + (M.pt + M.h - y) / M.sy;
-    M2[i].t = t; M2[i].h = clamp(Math.round((z - gz) * 2) / 2, TOWER_H[0], TOWER_H[1]);
+    M2[i].t = t; M2[i].h = clamp(Math.round((z - gz) * 2) / 2, towerHR(L)[0], towerHR(L)[1]);
     liftEdited(L); drawLiftProfile(L);
   };
   cv2.onpointerup = e => {

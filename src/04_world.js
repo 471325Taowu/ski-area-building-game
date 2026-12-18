@@ -55,6 +55,23 @@ function liftCheck(type, x0, y0, x1, y1) {
   return r;
 }
 
+// how far a cable sags mid-span, and how far the carrier hangs below it
+const sagOf = (T, span) => T.tram ? Math.min(48, span * 0.045) : Math.min(6, span * 0.02);
+const hangOf = T => T.hang || 3.4;
+// aerial tram: two cabins shuttle; each trip accelerates, cruises, slows into the station, then waits
+function tramPlan(L) {
+  const T = L.T, v = T.speed, a = 0.55, len = L.clen || L.len, dA = v * v / (2 * a);
+  const run = len > 2 * dA ? len / v + v / a : 2 * Math.sqrt(len / a);
+  return { v, a, run, dwell: T.dwell, cyc: run + T.dwell, len };
+}
+function tramProf(P, t) { // distance travelled t seconds after leaving the station
+  const { v, a, run, len } = P; t = clamp(t, 0, run);
+  const tA = Math.min(v / a, run / 2), vm = a * tA, dA = 0.5 * a * tA * tA;
+  if (t < tA) return 0.5 * a * t * t;
+  if (t > run - tA) { const r = run - t; return len - 0.5 * a * r * r; }
+  return dA + (t - tA) * vm;
+}
+function liftCap(L) { const T = L.T; if (!T.tram) return T.cap; return Math.round(T.seats * 3600 / tramPlan(L).cyc / 10) * 10; }
 function computeLift(L) {
   const T = LIFT_TYPES[L.type];
   L.T = T;
@@ -63,7 +80,7 @@ function computeLift(L) {
   L.ux = (L.x1 - L.x0) / L.len2d; L.uy = (L.y1 - L.y0) / L.len2d;
   L.px = -L.uy; L.py = L.ux;
   // cable points
-  const st = T.surface ? (T.belt ? 0.6 : 1.1) : 5.5;
+  const st = T.surface ? (T.belt ? 0.6 : 1.1) : T.tram ? 15 : 5.5;
   let cp = [];
   if (T.surface) {
     const n = Math.max(2, Math.ceil(L.len2d / 12));
@@ -88,8 +105,8 @@ function computeLift(L) {
           const a = pts[i], b = pts[i + 1], za = zOf(a, i, pts), zb = zOf(b, i + 1, pts);
           const span = (b.t - a.t) * L.len2d;
           for (let s = 1; s < 12; s++) { // the chairs hang 3.4 m under a cable that sags between towers
-            const u = s / 12, t = a.t + (b.t - a.t) * u, p = at(t), cz = za + (zb - za) * u - Math.sin(u * PI) * Math.min(6, span * 0.02);
-            const v = p.g + 4.6 - cz; if (v > worst) { worst = v; wt = t; wi = i; }
+            const u = s / 12, t = a.t + (b.t - a.t) * u, p = at(t), cz = za + (zb - za) * u - Math.sin(u * PI) * sagOf(T, span);
+            const v = p.g + hangOf(T) + (T.tram ? 6 : 1.2) - cz; if (v > worst) { worst = v; wt = t; wi = i; }
           }
         }
         if (wi < 0) break;
@@ -104,8 +121,8 @@ function computeLift(L) {
       const a = cp[i], b = cp[i + 1], span = hyp(b.x - a.x, b.y - a.y);
       for (let s = 1; s < 12; s++) {
         const u = s / 12, x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u;
-        const cz = a.z + (b.z - a.z) * u - Math.sin(u * PI) * Math.min(6, span * 0.02);
-        if (cz - 3.4 < hAt(x, y) + 0.6) L.low.push({ x, y, z: cz });
+        const cz = a.z + (b.z - a.z) * u - Math.sin(u * PI) * sagOf(T, span);
+        if (cz - hangOf(T) < hAt(x, y) + 0.6) L.low.push({ x, y, z: cz });
       }
     }
   }
@@ -113,8 +130,8 @@ function computeLift(L) {
   for (let i = 1; i < cp.length; i++) cum.push(cum[i - 1] + hyp(cp[i].x - cp[i - 1].x, cp[i].y - cp[i - 1].y, cp[i].z - cp[i - 1].z));
   if (!L.low) L.low = [];
   L.cp = cp; L.cum = cum; L.clen = cum[cum.length - 1];
-  L.spacing = T.seats * T.speed * 3600 / T.cap;
-  L.rideTime = L.clen / T.speed;
+  L.spacing = T.tram ? L.clen * 2 + 10 : T.seats * T.speed * 3600 / T.cap;
+  L.rideTime = T.tram ? tramPlan(L).run : L.clen / T.speed;
   L.exitX = L.x1 + L.ux * 10; L.exitY = L.y1 + L.uy * 10;
   if (!L.trips) { L.trips = []; L.queue = []; L.phase = 0; L.ridesToday = 0; L.ridesSeason = 0; L.waitAvg = 0; }
 }
@@ -134,8 +151,8 @@ function cableAt(L, s, ret = false) { // s distance along cable, returns {x,y,z}
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= s) lo = m; else hi = m; }
   const a = c[lo], b = c[hi], u = (s - cum[lo]) / Math.max(1e-6, cum[hi] - cum[lo]);
   let x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u, z = a.z + (b.z - a.z) * u;
-  if (!L.T.surface) z -= Math.sin(u * PI) * Math.min(6, (cum[hi] - cum[lo]) * 0.02);
-  if (ret) { const o = L.T.surface ? 0 : 3.2; x += L.px * o; y += L.py * o; }
+  if (!L.T.surface) z -= Math.sin(u * PI) * sagOf(L.T, hyp(b.x - a.x, b.y - a.y));
+  if (ret) { const o = L.T.surface ? 0 : L.T.sep || 3.2; x += L.px * o; y += L.py * o; }
   return { x, y, z };
 }
 function addLift(type, x0, y0, x1, y1, opts = {}) {
@@ -326,7 +343,7 @@ function treeBlocked(t, BL, LI) {
   if (maskSamp(CMASK, t.x, t.y) > 0.1) return true;
   for (const b of BL) { if (b.type === 'snowgun') continue; if (t.x > b.cx * CELL - 6 && t.x < (b.cx + b.w) * CELL + 6 && t.y > b.cy * CELL - 6 && t.y < (b.cy + b.h) * CELL + 10) return true; }
   for (const L of LI) {
-    const cw = L.type === 'gondola' ? 13 : L.T.surface ? 5 : 11, sr = L.T.cabin ? 34 : L.T.surface ? 16 : 28;
+    const cw = L.T.tram ? 20 : L.type === 'gondola' ? 13 : L.T.surface ? 5 : 11, sr = L.T.tram ? 44 : L.T.cabin ? 34 : L.T.surface ? 16 : 28;
     if (Math.abs(t.x - (L.x0 + L.x1) / 2) > Math.abs(L.x1 - L.x0) / 2 + 40) continue;
     if (Math.abs(t.y - (L.y0 + L.y1) / 2) > Math.abs(L.y1 - L.y0) / 2 + 40) continue;
     let f = 1;

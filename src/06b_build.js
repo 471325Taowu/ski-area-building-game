@@ -22,7 +22,7 @@ function clearFrac(o) { if (o.built) return 1; if (o.kind === 'lift') return o.t
 function gradeFrac(o) { if (o.built) return 1; return o.kind === 'trail' ? clamp((o.prog - 0.55) / 0.3, 0, 1) : 0; }
 
 function liftWork(type, len, towers) {
-  const k = { carpet: [6, 40, 0], tbar: [16, 60, 1.5], double: [26, 45, 2], quad: [40, 40, 2.5], six: [54, 35, 2.5], gondola: [80, 30, 3] }[type];
+  const k = { carpet: [6, 40, 0], tbar: [16, 60, 1.5], double: [26, 45, 2], quad: [40, 40, 2.5], six: [54, 35, 2.5], gondola: [80, 30, 3], tram: [110, 28, 8] }[type];
   return k[0] + len / k[1] + towers * k[2];
 }
 const BLD_WORK = { parking: 10, lodge: 40, hut: 32, rental: 14, school: 16, patrol: 10, garage: 26, snowgun: 2, hotel: 110 };

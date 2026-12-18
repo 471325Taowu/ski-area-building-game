@@ -1,5 +1,5 @@
 // ---------- 3D objects: lifts, buildings, trails, people, machines ----------
-const LCOL = { carpet: '#7a8a99', tbar: '#7a8a99', double: '#2f7fd1', quad: '#d7263d', six: '#f2b632', gondola: '#d7263d' };
+const LCOL = { carpet: '#7a8a99', tbar: '#7a8a99', double: '#2f7fd1', quad: '#d7263d', six: '#f2b632', gondola: '#d7263d', tram: '#c9302c' };
 const TRAIL_COL = ['#2a9d4b', '#1d63d6', '#111111', '#111111'];
 const ORANGE = '#ff7a1a', CONCRETE = '#a9aaa8', STEEL = '#5d6872', TIMBER = '#c8a165', SNOWROOF = '#f3f7fb';
 
@@ -139,7 +139,37 @@ function liftCyl(b, F, ax, ay, az, lx, lz, y, r, len, col, axis = 'y') {
   b.put('cyl', r * 2, len, r * 2, x - OX, az - H0 + y, y2 - OZ, col, F.ry, axis === 'z' ? PI / 2 : 0, axis === 'x' ? PI / 2 : 0);
 }
 const DARK = '#2b3036', GRATE = '#68717a';
+// aerial tram tower: a tapered steel lattice between the two track ropes, a crossarm with a rope saddle at each end
+function tramTowerGeo(b, L, F, t, sy, yOff) {
+  const H = (t.h || L.T.towerH) * sy, g = t.g + yOff, C = -L.T.sep / 2;
+  const P = (lx, lz, yy) => { const [x, y] = F.at(t.x, t.y, lx, lz); return [x - OX, g - H0 + yy, y - OZ]; };
+  const top = H - 2, legAt = (sx, sz, f) => [C + sx * lerp(4.5, 2.2, f), sz * lerp(3, 1.5, f)];
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  for (const [sx, sz] of corners) { const a = legAt(sx, sz, 0), c = legAt(sx, sz, 1); b.beam(P(a[0], a[1], 0), P(c[0], c[1], top), 0.5, STEEL); }
+  const nl = Math.max(2, Math.round(top / 7));
+  for (let i = 1; i <= nl; i++) {
+    const f0 = (i - 1) / nl, f1 = i / nl;
+    for (let k = 0; k < 4; k++) {
+      const [sx, sz] = corners[k], [tx, tz] = corners[(k + 1) % 4];
+      const a = legAt(sx, sz, f1), c = legAt(tx, tz, f1); b.beam(P(a[0], a[1], top * f1), P(c[0], c[1], top * f1), 0.26, STEEL);
+      const d0 = legAt(sx, sz, f0), d1 = legAt(tx, tz, f1); b.beam(P(d0[0], d0[1], top * f0), P(d1[0], d1[1], top * f1), 0.16, STEEL);
+    }
+  }
+  liftBox(b, F, t.x, t.y, g, C, 0, -0.6, 12, 1.2, 8, CONCRETE);
+  if (sy < 0.99) return;
+  // crossarm, saddles and a walkway
+  liftBox(b, F, t.x, t.y, g, C, 0, top, L.T.sep + 3.4, 1.3, 2.4, STEEL);
+  liftBox(b, F, t.x, t.y, g, C, -1.7, top + 0.1, L.T.sep + 3, 0.08, 1.1, GRATE);
+  liftBox(b, F, t.x, t.y, g, C, -2.25, top + 0.1, L.T.sep + 3, 1.0, 0.06, DARK);
+  for (const lx of [0, -L.T.sep]) {
+    liftBox(b, F, t.x, t.y, g, lx, 0, top + 1.3, 1.3, 0.55, 7.5, '#3a4048');
+    for (const ez of [-3.7, 3.7]) liftBox(b, F, t.x, t.y, g, lx, ez, top + 1.1, 1.3, 0.5, 0.5, '#3a4048');
+  }
+  liftBox(b, F, t.x, t.y, g, C, 0, top + 1.3, 0.08, 3.2, 0.08, DARK);
+  liftBox(b, F, t.x, t.y, g, C - 2.4, -1.6, 0.6, 0.5, top - 0.6, 0.06, DARK);
+}
 function towerGeo(b, L, F, t, sy = 1, yOff = 0) {
+  if (L.T.tram) return tramTowerGeo(b, L, F, t, sy, yOff);
   const T = L.T, H = (t.h || T.towerH) * sy, cab = T.cabin, tb = T.surface, g = t.g + yOff;
   const cx = tb ? -0.8 : -1.6, arm = tb ? 2.6 : cab ? 6.4 : 5, r = cab ? 0.62 : tb ? 0.28 : 0.42;
   // tapered tube on a flanged base
@@ -164,7 +194,27 @@ function towerGeo(b, L, F, t, sy = 1, yOff = 0) {
     for (let k = 0; k < nw; k++) liftCyl(b, F, t.x, t.y, g, sx, (k - (nw - 1) / 2) * 0.62, H - 0.42, 0.27, 0.14, k % 2 ? '#1c1f23' : '#3a4048', 'x');
   }
 }
-function footingGeo(b, L, F, t) { liftBox(b, F, t.x, t.y, t.g, L.T.surface ? -0.8 : -1.6, 0, -0.5, 2.4, 0.9, 2.4, CONCRETE); }
+function footingGeo(b, L, F, t) { if (L.T.tram) { liftBox(b, F, t.x, t.y, t.g, -L.T.sep / 2, 0, -0.6, 12, 1.2, 8, CONCRETE); return; } liftBox(b, F, t.x, t.y, t.g, L.T.surface ? -0.8 : -1.6, 0, -0.5, 2.4, 0.9, 2.4, CONCRETE); }
+// aerial tram station: a tall hall open on the line side, the cabins dock at a platform 7 m up
+function tramStationGeo(b, wb, L, F, top, sy, x, y, z, col) {
+  const C = -L.T.sep / 2, ez = top ? 1 : -1, cz = ez * 8, hh = 21 * sy, Wd = L.T.sep + 11, back = ez * 20, WALL = '#e4e9ee';
+  liftBox(b, F, x, y, z, C, cz, -4, Wd + 2, 4.3, 26, CONCRETE);
+  liftBox(b, F, x, y, z, C, cz - ez * 3, 0, Wd, Math.min(hh, 7.2), 20, '#b9c2cb');              // base block, the platform on top
+  if (sy < 0.3) return;
+  for (const s of [-1, 1]) liftBox(b, F, x, y, z, C + s * (Wd / 2 - 0.4), cz, 0, 0.8, hh, 24, WALL);  // side walls
+  liftBox(b, F, x, y, z, C, back, 0, Wd, hh, 0.8, WALL);                                          // end wall
+  if (sy < 0.99) return;
+  liftBox(b, F, x, y, z, C, cz, hh, Wd + 1.2, 0.9, 25, '#c7cfd6');                                // flat roof
+  liftBox(b, F, x, y, z, C, -ez * 4, hh - 3.2, Wd, 3.2, 0.8, col);                                // lintel over the opening
+  for (const s of [-1, 1]) liftBox(b, F, x, y, z, C + s * (Wd / 2 - 0.2), cz, hh - 3.2, 0.9, 1.2, 24.4, col);
+  for (const s of [-1, 1]) { const [wx, wy] = F.at(x, y, C + s * (Wd / 2 + 0.03), cz); wb.box(0.12, 4.4, 18, wx - OX, z - H0 + 9.5, wy - OZ, '#3d4f63', F.ry); }
+  // bullwheel and counterweight shaft behind the hall
+  liftCyl(b, F, x, y, z, C, back - ez * 1.5, hh + 0.9, 4, 1.4, '#3a4048');
+  liftBox(b, F, x, y, z, C, back + ez * 3, 0, 6, hh + 5, 5, WALL);
+  liftBox(b, F, x, y, z, C, back + ez * 3, hh + 5, 6.6, 0.6, 5.6, col);
+  // stairs up to the platform beside the hall
+  for (let i = 0; i < 8; i++) liftBox(b, F, x, y, z, C + Wd / 2 + 1.6, cz + ez * (6 - i * 1.2), 0, 2.4, 0.9 * (i + 1), 1.2, CONCRETE);
+}
 function terminalGeo(b, wb, L, F, top, sy) {
   const T = L.T, x = top ? L.x1 : L.x0, y = top ? L.y1 : L.y0, z = top ? L.z1 : L.z0, col = LCOL[L.type];
   const st = 5.5 * sy;
@@ -175,6 +225,7 @@ function terminalGeo(b, wb, L, F, top, sy) {
     if (!top) { liftBox(b, F, x, y, z, 4.5, -1, -0.2, 3, 2.6 * sy, 3, '#8a5a3c'); if (sy > 0.99) { const [hx, hy] = F.at(x, y, 4.5, -1); b.roof(3.6, 1.4, 3.6, hx - OX, z - H0 + 2.4, hy - OZ, SNOWROOF, F.ry); } }
     return;
   }
+  if (T.tram) return tramStationGeo(b, wb, L, F, top, sy, x, y, z, col);
   liftBox(b, F, x, y, z, -1.6, 0, -4, T.cabin ? 18 : T.express ? 11 : 10, 4.3, T.cabin ? 26 : T.express ? 23 : 12, CONCRETE);
   if (T.cabin) {
     liftBox(b, F, x, y, z, -1.6, top ? 3 : -3, 0, 14, 9.5 * sy, 22, '#e7ecf1');
@@ -230,7 +281,23 @@ function terminalGeo(b, wb, L, F, top, sy) {
 }
 function chairGeo(L) {
   const T = L.T, b = new GB(), col = LCOL[L.type];
-  if (T.cabin) {
+  if (T.tram) {
+    // 60-person tram cabin under a carriage that runs on two track ropes
+    const GL = '#9fc0da', DK = '#2b3036', y0 = -7.5, y1 = -4.6;
+    b.box(1.3, 0.9, 6, 0, -0.55, 0, DK); for (const z of [-2.4, -0.8, 0.8, 2.4]) b.put('cyl', 0.7, 0.25, 0.7, 0, 0.05, z, '#4a525a', 0, 0, PI / 2);
+    b.box(1.6, 0.3, 6.2, 0, -0.9, 0, col);
+    b.beam([0, -1.0, -2.2], [0, y1 + 0.2, -1.0], 0.32, DK); b.beam([0, -1.0, 2.2], [0, y1 + 0.2, 1.0], 0.32, DK);
+    b.beam([0, -1.0, -1.0], [0, y1 + 0.2, -1.0], 0.22, DK); b.beam([0, -1.0, 1.0], [0, y1 + 0.2, 1.0], 0.22, DK);
+    b.box(2.6, 0.35, 3.2, 0, y1 + 0.05, 0, DK);
+    b.put('sph', 4.1, 0.9, 7.4, 0, y1, 0, col);
+    b.put('cyl', 4.16, 0.16, 7.46, 0, y1 - 0.1, 0, '#e8edf2');
+    b.put('cyl', 4.12, 1.35, 7.42, 0, y1 - 0.85, 0, GL);
+    for (const sx of [-1, 1]) for (const sz of [-1, -0.33, 0.33, 1]) b.box(0.1, 1.35, 0.1, sx * 1.95, y1 - 1.52, sz * 3.3, DK);
+    b.put('cyl', 4.2, 1.4, 7.5, 0, y1 - 2.2, 0, col);
+    b.put('cyl', 4.24, 0.2, 7.54, 0, y1 - 1.6, 0, '#f4f6f8');
+    b.put('sph', 4.15, 0.7, 7.45, 0, y0 + 0.05, 0, col);
+    for (const sz of [-1, 1]) b.box(1.2, 0.5, 0.04, 0, y1 - 2.4, sz * 3.76, '#f4f6f8');
+  } else if (T.cabin) {
     // eight-seat cabin: grip, swept hanger arm, rounded shell with a wraparound window band
     const GL = '#9fc0da', DK = '#2b3036';
     b.box(0.34, 0.32, 0.6, 0, -0.32, 0, DK); b.box(0.12, 0.12, 0.7, 0, -0.5, -0.1, DK);
@@ -308,7 +375,7 @@ function buildLift(L) {
   if (built || si >= 1) {
     const nf = built || si > 1 ? n : Math.ceil(f * n);
     for (let i = 0; i < nf; i++) footingGeo(b, L, F, L.towers[i]);
-    for (const top of [0, 1]) { const x = top ? L.x1 : L.x0, y = top ? L.y1 : L.y0, z = top ? L.z1 : L.z0; liftBox(b, F, x, y, z, -1.6, 0, -4, T.cabin ? 18 : T.express ? 11 : 10, 4.3, T.cabin ? 26 : T.express ? 23 : 12, CONCRETE); }
+    if (!T.tram) for (const top of [0, 1]) { const x = top ? L.x1 : L.x0, y = top ? L.y1 : L.y0, z = top ? L.z1 : L.z0; liftBox(b, F, x, y, z, -1.6, 0, -4, T.cabin ? 18 : T.express ? 11 : 10, 4.3, T.cabin ? 26 : T.express ? 23 : 12, CONCRETE); }
   }
   if (built || si >= 2) {
     const nt = built || si > 2 ? n : Math.floor(f * n);
@@ -345,6 +412,20 @@ function animLift(e, rdt) {
     if (act && e.vis) R.heliJob = { x: e.fly.t.x, y: e.fly.t.y, z: e.fly.t.g + (e.fly.t.h || T.towerH) + drop + 16, yaw: Math.atan2(L.ux, L.uy) + 0.4 };
   }
   if (!e.chairs || !e.vis) return;
+  if (T.tram) { // two cabins, one on each track rope, passing mid-way
+    const rp = rideChairPhase(L), cars = rp !== null ? [rp, L.clen - rp] : L.built ? tramCars(L) : [0, L.clen];
+    const ry = Math.atan2(L.ux, L.uy), wnd = (WX.cur.wind || 0) * liftExposure(L); let k2 = 0;
+    for (let k = 0; k < 2 && k2 < e.nChairs; k++) {
+      if (rp !== null && k === 0) continue;
+      const sd = cars[k], p = cableAt(L, sd, k === 1), ex = clamp(Math.min(sd, L.clen - sd) / 60, 0, 1);
+      const roll = ex * (wnd * 0.004 * (0.6 + 0.4 * Math.sin(frameT * 0.5 + k * 2.3)) + Math.sin(frameT * 0.7 + k) * 0.006);
+      const pitch = ex * (L.windHold ? Math.sin(frameT * 0.9 + k) * 0.03 : Math.sin(frameT * 0.6 + k * 1.9) * 0.012);
+      _m.compose(W3(p.x, p.y, p.z, _v2), _q.setFromEuler(_e.set(pitch, ry, roll, 'YXZ')), _s.set(1, 1, 1));
+      e.chairs.setMatrixAt(k2++, _m);
+    }
+    e.chairs.count = k2; e.chairs.instanceMatrix.needsUpdate = true;
+    return;
+  }
   const sp = L.spacing, n = Math.floor(L.clen * 2 / sp);
   let ph; const rp = rideChairPhase(L);
   if (rp !== null) ph = rp % sp;

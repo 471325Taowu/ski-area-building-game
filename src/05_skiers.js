@@ -36,7 +36,7 @@ function walkTo(s, x, y, kind, target, speed) {
   s.st = ST.WALK; s.tx = x; s.ty = y; s.walkKind = kind; s.walkTo = target; s.wspd = speed || 1.6;
 }
 
-function liftWait(L) { return L.queue.length / (L.T.cap / 3600); }
+function liftWait(L) { return L.queue.length / (liftCap(L) / 3600); }
 function trailScore(s, t, iEnter = 0) {
   if (!t.open || t.closedSnow) return 0;
   const maxD = SKILL_MAX[s.skill] + (s.tol || 0);
@@ -340,7 +340,7 @@ function patrolNear(x, y) { for (const b of G.blds) if (b.type === 'patrol' && h
 
 // ---------- lifts running ----------
 // ---------- wind holds ----------
-const WIND_TOL = { carpet: 99, tbar: 24, double: 17, quad: 16, six: 17.5, gondola: 14 }; // m/s at the top station
+const WIND_TOL = { carpet: 99, tbar: 24, double: 17, quad: 16, six: 17.5, gondola: 14, tram: 21 }; // m/s at the top station
 // how exposed the line is: high, open top stations catch the full wind
 function liftExposure(L) { const top = Math.max(L.z0, L.z1); return 0.5 + 0.8 * smoothstep(H0 + (H1 - H0) * 0.3, H1, top) - (L.T.surface ? 0.15 : 0); }
 function liftWind(L) {
@@ -358,10 +358,47 @@ function updWindHold(L) {
     if (L.built && !UI.preview) toast(`<b>${esc(L.name)}</b> is turning again: the wind has eased.`, 'good', 3500);
   }
 }
+// aerial tram: the cabin at the bottom loads while it waits, then both cabins run; the full one unloads at the top
+function updTram(L, dt) {
+  const P = tramPlan(L), tm = L.tram || (L.tram = { t: 0, k: 0 }), run = L.open && G.liftsRunning;
+  if (!L.trips.length) L.trips.push({ s: 0, r: [] });
+  const tr = L.trips[0];
+  if (tm.t < P.dwell) {
+    if (run && G.clock <= LAST_CHAIR_T) while (L.queue.length && tr.r.length < L.T.seats) {
+      const s = L.queue.shift(); s.st = ST.RIDE; s.lift = L; s.wq = 0; L.ridesToday++; L.ridesSeason++;
+      L.waitAvg = L.waitAvg * 0.95 + s.wait * 0.05; tr.r.push(s);
+    }
+    if (!run && !tr.r.length) return; // closed: the cabins wait in the stations
+  }
+  tm.t += dt;
+  if (tm.t >= P.cyc) { // arrived at the top
+    unloadTrip(L, tr); L.trips.length = 0; tm.t -= P.cyc; tm.t = Math.min(tm.t, P.dwell * 0.5); tm.k++;
+    return;
+  }
+  tr.s = tm.t < P.dwell ? 0 : tramProf(P, tm.t - P.dwell);
+  const line = tm.k % 2 === 1, p = cableAt(L, tr.s, line), n = tr.r.length;
+  for (let k = 0; k < n; k++) { // standing room: spread over the cabin floor
+    const s = tr.r[k], ox = ((k % 6) - 2.5) * 0.6, oz = (Math.floor(k / 6) - 4.5) * 0.45;
+    s.x = p.x + L.px * ox + L.ux * oz; s.y = p.y + L.py * ox + L.uy * oz; s.z = p.z; s.dirx = L.ux; s.diry = L.uy;
+  }
+}
+// where the two tram cabins are: the one on line 0 and the one on line 1 (distance from the bottom)
+function tramCars(L) {
+  const P = tramPlan(L), tm = L.tram || { t: 0, k: 0 }, d = tm.t < P.dwell ? 0 : tramProf(P, tm.t - P.dwell);
+  return tm.k % 2 === 0 ? [d, P.len - d] : [P.len - d, d];
+}
+function unloadTrip(L, tr) {
+  for (const s of tr.r) {
+    s.st = ST.WALK; s.lift = null; s.lastLift = L; s.x = L.x1; s.y = L.y1;
+    walkTo(s, L.exitX + L.px * rr(-6, 6), L.exitY + L.py * rr(-6, 6), 'decide', null, 2.5);
+    if (L.T.warm && G.wx.hi < -8) s.cold = Math.max(0, s.cold - 20);
+  }
+}
 function updLift(L, dt) {
   const T = L.T;
   updWindHold(L);
   if (L.windHold) return; // stopped on the line: chairs, riders and the queue all wait
+  if (T.tram) return updTram(L, dt);
   if (!L.trips.length && (!G.liftsRunning || !L.open)) return;
   L.phase += T.speed * dt;
   // move trips
